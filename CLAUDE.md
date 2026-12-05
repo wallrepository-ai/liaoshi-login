@@ -3,7 +3,7 @@
 ## What this repository is
 
 The public GitHub Pages host for the project's connector sign-in pages. It holds
-thirteen static HTML files, a README, and the folder `documents/` (public documents the menu links to). No build step, no dependencies, no secrets.
+thirteen static HTML files, a README, and the folder `pages/` (the project pages, generated from the database). No build step, no dependencies, no secrets.
 
 Served at: https://wallrepository-ai.github.io/liaoshi-login/
 
@@ -23,6 +23,7 @@ Served at: https://wallrepository-ai.github.io/liaoshi-login/
 | `atlas.html` | Historical atlas view (task HAS, 2026-11-12): `?s=<snippet code>&t=<signature>` (a signed link, valid 14 days) shows a snippet of a historical atlas sheet laid over a satellite map (Leaflet, Esri imagery) with a fade slider (task SSA, 2026-11-26: by default the snippet keeps one readable size on screen at every zoom, pinned at its place, with a 1x/1.5x/2x size button; SSA (2): the map opens further out, so the snippet starts at about 45% of the map's height, the same size "Scale with map" shows in that opening view, and keeps it; "Scale with map" brings back the stretched overlay for alignment checks), the project map pins in the area and the source line; data and a one-hour image link come from the edge function `atlas-view` in `sources`. The chatbot gives the link from `aid_map_note`. No form HAS (13), 2026-11-26, the owner's choice: a snippet whose `location_type` is tribe, people or region is drawn as an oval with a soft white halo, no ring, no dot and no outline, under a centered teal tag that gives the name as printed on the map, its pinyin and the type (`name_printed`, `name_pinyin`, `type_label` from `atlas-view`); `&shape=oval|cloud|soft|tri` is a test switch. |
 | `toc.html` | Contents of the Liaoshi (task SOC, 2026-11-14): every juan in its division with titles, subjects, the annals' years and eras, sizes, the draft description and checked search hints, with a filter box. Generated from `public.chapter_toc` by `sources/refinement/scripts/build_toc_page.py` (rerun it, never edit the page by hand; `--corpus JS` writes `toc-js.html`, the Jinshi page, built the same way). No form |
 | `about.html` | Who made the project and whom it thanks (task DVL, 2026-11-23): names, roles, affiliations and thanks only, never an email. Generated from `ops.developers` by `sources/refinement/scripts/build_about_page.py` (rerun it, `--check` reports drift; never edit by hand). Linked from `menu.html`. No form |
+| `pages/` | Project pages (task PGS, 2026-12-05): `pages/index.html` lists them, one page each (`pages/juan.html`, the juan note; `pages/references.html`, the reference list). Generated from `public.project_pages` by `sources/refinement/scripts/build_project_pages.py` (rerun it, `--check` reports drift; never edit by hand). The Word file that was in `documents/` until 2026-12-05 is kept in Drive (folder "AID project page originals"). No form |
 
 ## The main project is elsewhere
 
