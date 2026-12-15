@@ -5,7 +5,7 @@
 // Owner's rule (2026-12-15): the app never tests whether there is a network. It touches the network only when the
 // user presses Sync now or sends the report.
 'use strict';
-const APP_VERSION = 'proof-7';
+const APP_VERSION = 'proof-8';
 const API = 'https://mzjfnyjparfdeiohlxoa.supabase.co/functions/v1/zad-proof';
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -260,14 +260,14 @@ async function sync() {
     let sentBytes = 0; msg.textContent = 'Sending. Keep this screen open.';
     for (let i = 0; i < todoR.length; i += 100) {
       await api('records', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ device: S.device, person: S.name, records: todoR.slice(i, i + 100).map((r) => ({ id: r.id, sha256: r.sha, payload: r.payload })) }) });
-      $('pRec').style.width = Math.round(100 * Math.min(todoR.length, i + 100) / todoR.length) + '%'; $('pRecT').textContent = 'Records ' + Math.min(todoR.length, i + 100) + ' of ' + todoR.length;
+      const doneR = recs.length - todoR.length + Math.min(todoR.length, i + 100); $('pRec').style.width = Math.round(100 * doneR / recs.length) + '%'; $('pRecT').textContent = 'Records ' + doneR + ' of ' + recs.length + ' in the cloud';
     }
     if (!todoR.length) { $('pRec').style.width = '100%'; $('pRecT').textContent = 'Records: nothing new'; }
     let n = 0;
     for (const p of todoP) {
       const f = await readFile('small', p.id + '.jpg'); if (!f) throw new Error('A photo file is missing on the device: ' + p.id);
       let tries = 0; for (;;) { try { await api('photo', { method: 'POST', headers: { 'content-type': 'image/jpeg' }, body: f }, { device: S.device, id: p.id, record: p.record || '', sha: p.sha_small }); break; } catch (e) { if (++tries >= 3) throw e; await sleep(2000 * tries); } }
-      sentBytes += f.size; n++; $('pPho').style.width = Math.round(100 * n / todoP.length) + '%'; $('pPhoT').textContent = 'Reduced photos and sketches ' + n + ' of ' + todoP.length + ' (' + mb(sentBytes) + ')';
+      sentBytes += f.size; n++; const doneP = phos.length - todoP.length + n; $('pPho').style.width = Math.round(100 * doneP / phos.length) + '%'; $('pPhoT').textContent = 'Reduced photos and sketches ' + doneP + ' of ' + phos.length + ' in the cloud (sent now: ' + n + ', ' + mb(sentBytes) + ')';
     }
     if (!todoP.length) { $('pPho').style.width = '100%'; $('pPhoT').textContent = 'Reduced photos and sketches: nothing new'; }
     msg.textContent = 'Checking every item against the cloud…';
@@ -298,12 +298,12 @@ async function syncFull() {
     let have = await api('have', {}, { device: S.device }); let hf = new Map((have.full || []).map((p) => [p.id, p.sha256]));
     const phos = (await all('photos')).filter((p) => p.bytes_full); const todo = [];
     for (const p of phos) { if (p.sha_full && hf.get(p.id) === p.sha_full) { if (!p.synced_full) { p.synced_full = true; await put('photos', p); } } else todo.push(p); }
-    const total = todo.reduce((a, p) => a + p.bytes_full, 0); msg.textContent = 'Sending. Keep this screen open.';
+    const total = todo.reduce((a, p) => a + p.bytes_full, 0); msg.textContent = (phos.length - todo.length) + ' are already in the cloud; continuing with the other ' + todo.length + '. Keep this screen open.';
     for (const p of todo) {
       const f = await readFile('full', p.id + '.jpg'); if (!f) throw new Error('A full-size photo file is missing on the device: ' + p.id);
       if (!p.sha_full) { p.sha_full = await sha256(f); await put('photos', p); }
       let tries = 0; for (;;) { try { await api('full', { method: 'POST', headers: { 'content-type': 'image/jpeg' }, body: f }, { device: S.device, id: p.id, sha: p.sha_full }); break; } catch (e) { if (++tries >= 2) throw e; await sleep(3000); } }
-      sent++; bytes += f.size; $('pFull').style.width = Math.round(100 * bytes / total) + '%'; $('fullT').textContent = 'Full-size photos ' + sent + ' of ' + todo.length + ' (' + mb(bytes) + ' of ' + mb(total) + ')';
+      sent++; bytes += f.size; const doneF = phos.length - todo.length + sent; $('pFull').style.width = Math.round(100 * doneF / phos.length) + '%'; $('fullT').textContent = 'Full-size photos ' + doneF + ' of ' + phos.length + ' in the cloud (sent now: ' + sent + ', ' + mb(bytes) + ' of ' + mb(total) + ')';
     }
     have = await api('have', {}, { device: S.device }); hf = new Map((have.full || []).map((p) => [p.id, p.sha256])); let missing = 0;
     for (const p of phos) { const ok = !!p.sha_full && hf.get(p.id) === p.sha_full; if (!ok) missing++; if (!!p.synced_full !== ok) { p.synced_full = ok; await put('photos', p); } }
