@@ -5,7 +5,7 @@
 // Owner's rule (2026-12-15): the app never tests whether there is a network. It touches the network only when the
 // user presses Sync now or sends the report.
 'use strict';
-const APP_VERSION = 'proof-5';
+const APP_VERSION = 'proof-6';
 const API = 'https://mzjfnyjparfdeiohlxoa.supabase.co/functions/v1/zad-proof';
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -66,15 +66,25 @@ function autoFields() {
 }
 
 // ---------- GPS ----------
+// The search runs from the moment the app opens and never gives up: with no network the phone gets no help in finding
+// the satellites, so the first fix of the day can take minutes, and longer indoors. The status line counts the search.
+let gpsWatch = null, gpsSince = Date.now(), gpsNote = '';
 function startGps() {
-  if (!navigator.geolocation) { $('stGps').textContent = 'GPS: not offered'; return; }
-  navigator.geolocation.watchPosition((g) => {
+  if (!navigator.geolocation) { gpsNote = 'not offered'; return; }
+  if (gpsWatch !== null) navigator.geolocation.clearWatch(gpsWatch);
+  gpsWatch = navigator.geolocation.watchPosition((g) => {
     S.pos = { lat: g.coords.latitude, lon: g.coords.longitude, acc: Math.round(g.coords.accuracy), alt: g.coords.altitude == null ? null : Math.round(g.coords.altitude), at: Date.now() };
-    $('stGps').textContent = 'GPS ±' + S.pos.acc + ' m';
+    gpsNote = ''; gpsShow();
     if (S.walk) S.walk.pts.push([S.pos.lat, S.pos.lon, S.pos.acc]);
     if (meMarker) { meMarker.setLatLng([S.pos.lat, S.pos.lon]); if (!mapCentered) { map.setView([S.pos.lat, S.pos.lon], 16); mapCentered = true; } }
     if (S.walk && walkLine) walkLine.setLatLngs(S.walk.pts.map((p) => [p[0], p[1]]));
-  }, (e) => { $('stGps').textContent = 'GPS: ' + (e.code === 1 ? 'not allowed' : 'no fix'); }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
+  }, (e) => { if (e.code === 1) { gpsNote = 'not allowed'; gpsShow(); return; } setTimeout(startGps, 3000); }, { enableHighAccuracy: true, maximumAge: 0 });
+}
+function gpsShow() {
+  const el = $('stGps'); const mmss = (ms) => Math.floor(ms / 60000) + ':' + String(Math.floor(ms / 1000) % 60).padStart(2, '0');
+  if (gpsNote) el.textContent = 'GPS: ' + gpsNote;
+  else if (!S.pos) el.textContent = 'GPS: searching ' + mmss(Date.now() - gpsSince);
+  else { const age = Date.now() - S.pos.at; el.textContent = 'GPS \u00b1' + S.pos.acc + ' m' + (age > 60000 ? ', ' + Math.floor(age / 60000) + ' min old' : ''); }
 }
 
 // ---------- screens ----------
@@ -208,7 +218,7 @@ function applyLayers() {
   if (layers[o] && o !== b) { layers[o].setOpacity(op); layers[o].setZIndex(2); layers[o].addTo(map); }
 }
 function geomButton(kind) {
-  if (kind === 'point') { if (!S.pos) return alert('No position yet. Wait for the GPS.'); return newRecord({ type: 'point', points: [[S.pos.lat, S.pos.lon]], acc_m: S.pos.acc }); }
+  if (kind === 'point') { if (!S.pos) return alert('No position yet. The GPS is still searching; outdoors it finds itself sooner.'); return newRecord({ type: 'point', points: [[S.pos.lat, S.pos.lon]], acc_m: S.pos.acc }); }
   if (!S.walk) {
     if (!S.pos) return alert('No position yet. Wait for the GPS.');
     S.walk = { kind, pts: [[S.pos.lat, S.pos.lon, S.pos.acc]], t0: Date.now() };
@@ -356,5 +366,5 @@ async function wipe() {
   $('gPoint').onclick = () => geomButton('point'); $('gLine').onclick = () => geomButton('line'); $('gArea').onclick = () => geomButton('area');
   $('syncNow').onclick = sync; $('mk50').onclick = bulkRecords; $('mk20').onclick = bulkPhotos; $('mkReport').onclick = report; $('wipe').onclick = wipe;
   document.querySelectorAll('[data-tiles]').forEach((b) => { b.onclick = () => loadTiles(Number(b.dataset.tiles)); });
-  setInterval(tick, 15000); tick();
+  setInterval(tick, 15000); tick(); setInterval(gpsShow, 1000);
 })();
