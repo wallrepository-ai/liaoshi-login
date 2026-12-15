@@ -5,7 +5,7 @@
 // Owner's rule (2026-12-15): the app never tests whether there is a network. It touches the network only when the
 // user presses Sync now or sends the report.
 'use strict';
-const APP_VERSION = 'proof-6';
+const APP_VERSION = 'proof-7';
 const API = 'https://mzjfnyjparfdeiohlxoa.supabase.co/functions/v1/zad-proof';
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -88,10 +88,13 @@ function gpsShow() {
 }
 
 // ---------- screens ----------
+let busy = false;
+function setBusy(on, text) { busy = on; $('busy').style.display = on ? 'block' : 'none'; if (text) $('busyT').textContent = text; }
 function go(name) {
+  if (busy) return; // an upload is running: stay on the Sync screen until it is complete
   document.querySelectorAll('.scr').forEach((s) => s.classList.toggle('on', s.id === 's-' + name));
   document.querySelectorAll('nav div').forEach((n) => n.classList.toggle('on', n.dataset.go === name));
-  if (name === 'home') refreshHome(); if (name === 'recs') showRecs(); if (name === 'map') showMap();
+  if (name === 'home') refreshHome(); if (name === 'recs') showRecs(); if (name === 'map') showMap(); if (name === 'sync') fullLine();
   window.scrollTo(0, 0);
 }
 function tick() {
@@ -112,7 +115,9 @@ async function refreshHome() {
   $('cRec').textContent = recs.length; $('cPho').textContent = phos.length;
   $('cWait').textContent = wait + ' items'; $('cWait').className = wait ? 'warn' : 'ok';
   $('cFull').textContent = phos.filter((p) => p.bytes_full).length + ' · ' + mb(fullBytes);
-  $('cSpace').textContent = sp.quota ? mb(sp.free) + ' free, ' + mb(sp.usage) + ' used' : 'not told by this browser';
+  // Chrome on Android tells an app at most 10 GB of free space (seen on the owner's phone: quota = usage + 10 GiB exactly), so 10 GB means "10 GB or more".
+  const capped = sp.free >= 10737418240 - 1048576;
+  $('cSpace').textContent = sp.quota ? (capped ? '10 GB or more' : mb(sp.free)) + ' free, ' + mb(sp.usage) + ' used' : 'not told by this browser';
   $('cSpace').className = sp.free > 2e9 ? 'ok' : 'warn';
   $('cPersist').textContent = sp.persisted === null ? 'not told' : sp.persisted ? 'yes' : 'no'; $('cPersist').className = sp.persisted ? 'ok' : 'warn';
   const sw = navigator.serviceWorker && navigator.serviceWorker.controller; $('cSw').textContent = sw ? 'yes' : 'not yet (close the app and open it once more)'; $('cSw').className = sw ? 'ok' : 'warn';
@@ -120,7 +125,7 @@ async function refreshHome() {
   const day = phos.filter((p) => Date.now() - Date.parse(p.at) < 864e5).reduce((a, p) => a + (p.bytes_full || 0) + (p.bytes_small || 0), 0);
   const days = day > 0 ? Math.floor(sp.free / day) : null;
   $('spaceMsg').textContent = !sp.quota ? '' : sp.free < 1e9 ? 'Space is short: under 1 GB left for the app. Free space on the phone before the next field day.'
-    : days !== null ? 'At today’s pace (' + mb(day) + ' a day) the space lasts about ' + days + ' more days.' : '';
+    : days !== null ? 'At today’s pace (' + mb(day) + ' a day) the space lasts ' + (capped ? 'at least ' : 'about ') + days + ' more days.' : '';
   $('spaceMsg').className = 'sm ' + (sp.free < 1e9 || (days !== null && days < 5) ? 'warn' : '');
   S.stats = { records: recs.length, photos: phos.length, waiting: wait, full_bytes: fullBytes, space: sp };
 }
@@ -237,13 +242,14 @@ function geomButton(kind) {
 async function api(op, opt = {}, params = {}) {
   const u = new URL(API); u.searchParams.set('op', op); for (const k in params) u.searchParams.set(k, params[k]);
   // A time limit on every request: a weak signal that comes and goes must stop the sync cleanly, never hang the phone.
-  const ac = new AbortController(); const timer = setTimeout(() => ac.abort(), op === 'photo' ? 90000 : 30000);
+  const ac = new AbortController(); const timer = setTimeout(() => ac.abort(), op === 'full' ? 300000 : op === 'photo' ? 90000 : 30000);
   try { const r = await fetch(u, { ...opt, signal: ac.signal }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); return j; }
   catch (e) { throw new Error(e.name === 'AbortError' || e.message === 'Failed to fetch' ? 'the connection is too weak or gone' : e.message); }
   finally { clearTimeout(timer); }
 }
 async function sync() {
-  const btn = $('syncNow'); btn.disabled = true; const msg = $('syncMsg'); const t0 = Date.now(); let lock = null;
+  const btn = $('syncNow'); btn.disabled = true; $('syncFull').disabled = true; const msg = $('syncMsg'); const t0 = Date.now(); let lock = null;
+  setBusy(true, 'UPLOADING. Wait until the upload is complete. Do not close the app.');
   try {
     if ('wakeLock' in navigator) lock = await navigator.wakeLock.request('screen').catch(() => null);
     msg.textContent = 'Asking the cloud what it already has…';
@@ -251,7 +257,7 @@ async function sync() {
     const hr = new Map(have.records.map((r) => [r.id, r.sha256])), hp = new Map(have.photos.map((p) => [p.id, p.sha256]));
     const recs = await all('records'), phos = await all('photos');
     const todoR = recs.filter((r) => hr.get(r.id) !== r.sha), todoP = phos.filter((p) => hp.get(p.id) !== p.sha_small);
-    let sentBytes = 0;
+    let sentBytes = 0; msg.textContent = 'Sending. Keep this screen open.';
     for (let i = 0; i < todoR.length; i += 100) {
       await api('records', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ device: S.device, person: S.name, records: todoR.slice(i, i + 100).map((r) => ({ id: r.id, sha256: r.sha, payload: r.payload })) }) });
       $('pRec').style.width = Math.round(100 * Math.min(todoR.length, i + 100) / todoR.length) + '%'; $('pRecT').textContent = 'Records ' + Math.min(todoR.length, i + 100) + ' of ' + todoR.length;
@@ -273,10 +279,40 @@ async function sync() {
     const secs = Math.round((Date.now() - t0) / 1000);
     const res = { at: new Date().toISOString(), records: recs.length, photos: phos.length, sent_records: todoR.length, sent_photos: todoP.length, sent_bytes: sentBytes, seconds: secs, missing_records: lostR, missing_photos: lostP };
     await put('kv', res, 'last_sync');
-    msg.innerHTML = lostR + lostP === 0 ? '<span class="ok">Nothing lost.</span> All ' + recs.length + ' records and ' + phos.length + ' reduced photos are in the cloud, each checked by its checksum. Sent now: ' + todoR.length + ' records, ' + todoP.length + ' photos (' + mb(sentBytes) + ') in ' + secs + ' s.'
+    msg.innerHTML = lostR + lostP === 0 ? '<span class="ok">UPLOAD COMPLETE. Nothing lost.</span> All ' + recs.length + ' records and ' + phos.length + ' reduced photos are in the cloud, each checked by its checksum. Sent now: ' + todoR.length + ' records, ' + todoP.length + ' photos (' + mb(sentBytes) + ') in ' + secs + ' s.'
       : '<span class="warn">Not complete:</span> ' + lostR + ' records and ' + lostP + ' photos are not confirmed. Press Sync now again.';
   } catch (e) { msg.innerHTML = '<span class="warn">Stopped: ' + e.message + '.</span> Nothing is lost on the device. Press Sync now to continue where it stopped.'; }
-  finally { btn.disabled = false; if (lock) lock.release().catch(() => {}); refreshHome(); }
+  finally { btn.disabled = false; $('syncFull').disabled = false; setBusy(false); if (lock) lock.release().catch(() => {}); refreshHome(); fullLine(); }
+}
+// Full-size photos go up only by their own button, when the user judges the signal good (owner, 2026-12-15).
+async function fullLine() {
+  const phos = (await all('photos')).filter((p) => p.bytes_full); const todo = phos.filter((p) => !p.synced_full);
+  $('fullT').textContent = todo.length ? todo.length + ' full-size photos waiting, ' + mb(todo.reduce((a, p) => a + p.bytes_full, 0)) : phos.length ? 'All ' + phos.length + ' full-size photos are in the cloud.' : 'No full-size photos yet.';
+}
+async function syncFull() {
+  const msg = $('fullMsg'); $('syncNow').disabled = true; $('syncFull').disabled = true; const t0 = Date.now(); let lock = null, sent = 0, bytes = 0;
+  setBusy(true, 'UPLOADING FULL-SIZE PHOTOS. Wait until the upload is complete. Do not close the app.');
+  try {
+    if ('wakeLock' in navigator) lock = await navigator.wakeLock.request('screen').catch(() => null);
+    msg.textContent = 'Asking the cloud what it already has.';
+    let have = await api('have', {}, { device: S.device }); let hf = new Map((have.full || []).map((p) => [p.id, p.sha256]));
+    const phos = (await all('photos')).filter((p) => p.bytes_full); const todo = [];
+    for (const p of phos) { if (p.sha_full && hf.get(p.id) === p.sha_full) { if (!p.synced_full) { p.synced_full = true; await put('photos', p); } } else todo.push(p); }
+    const total = todo.reduce((a, p) => a + p.bytes_full, 0); msg.textContent = 'Sending. Keep this screen open.';
+    for (const p of todo) {
+      const f = await readFile('full', p.id + '.jpg'); if (!f) throw new Error('A full-size photo file is missing on the device: ' + p.id);
+      if (!p.sha_full) { p.sha_full = await sha256(f); await put('photos', p); }
+      let tries = 0; for (;;) { try { await api('full', { method: 'POST', headers: { 'content-type': 'image/jpeg' }, body: f }, { device: S.device, id: p.id, sha: p.sha_full }); break; } catch (e) { if (++tries >= 2) throw e; await sleep(3000); } }
+      sent++; bytes += f.size; $('pFull').style.width = Math.round(100 * bytes / total) + '%'; $('fullT').textContent = 'Full-size photos ' + sent + ' of ' + todo.length + ' (' + mb(bytes) + ' of ' + mb(total) + ')';
+    }
+    have = await api('have', {}, { device: S.device }); hf = new Map((have.full || []).map((p) => [p.id, p.sha256])); let missing = 0;
+    for (const p of phos) { const ok = !!p.sha_full && hf.get(p.id) === p.sha_full; if (!ok) missing++; if (!!p.synced_full !== ok) { p.synced_full = ok; await put('photos', p); } }
+    const secs = Math.round((Date.now() - t0) / 1000); $('pFull').style.width = '100%';
+    await put('kv', { at: new Date().toISOString(), photos: phos.length, sent, sent_bytes: bytes, seconds: secs, missing }, 'last_full');
+    msg.innerHTML = missing === 0 ? '<span class="ok">UPLOAD COMPLETE.</span> All ' + phos.length + ' full-size photos are in the cloud, each checked by its checksum. Sent now: ' + sent + ' (' + mb(bytes) + ') in ' + secs + ' s.'
+      : '<span class="warn">Not complete:</span> ' + missing + ' full-size photos are not confirmed. Press the button again.';
+  } catch (e) { msg.innerHTML = '<span class="warn">Stopped: ' + e.message + '.</span> ' + sent + ' sent before it stopped. Nothing is lost on the device. Press the button again on a better signal to continue where it stopped.'; }
+  finally { $('syncNow').disabled = false; $('syncFull').disabled = false; setBusy(false); if (lock) lock.release().catch(() => {}); fullLine(); }
 }
 
 // ---------- proof tools ----------
@@ -330,7 +366,7 @@ async function report() {
     installed: matchMedia('(display-mode: standalone)').matches, offline_ready: !!(navigator.serviceWorker && navigator.serviceWorker.controller), file_store: root ? 'OPFS' : 'IndexedDB',
     records: recs.length, records_with_geometry: recs.filter((r) => /"geometry":\{/.test(r.payload)).length, first_record: first,
     photos: phos.length, photos_camera: phos.filter((p) => p.kind === 'camera').length, sketches: phos.filter((p) => p.kind === 'sketch').length, full_bytes: phos.reduce((a, p) => a + p.bytes_full, 0), small_bytes: phos.reduce((a, p) => a + p.bytes_small, 0),
-    waiting: S.stats.waiting, space: S.stats.space, tiles: await get('kv', 'tiles') || null, last_sync: await get('kv', 'last_sync') || null, battery_start: await get('kv', 'battery_start') || null, battery_now: bat, gps: S.pos };
+    waiting: S.stats.waiting, space: S.stats.space, tiles: await get('kv', 'tiles') || null, last_sync: await get('kv', 'last_sync') || null, last_full: await get('kv', 'last_full') || null, battery_start: await get('kv', 'battery_start') || null, battery_now: bat, gps: S.pos };
   $('log').textContent = JSON.stringify(rep, null, 1);
   try { await api('report', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ device: S.device, report: rep }) }); $('log').textContent = 'Report sent.\n\n' + $('log').textContent; }
   catch (e) { $('log').textContent = 'Report NOT sent (' + e.message + '). Press the button again when there is a connection.\n\n' + $('log').textContent; }
@@ -364,7 +400,7 @@ async function wipe() {
   $('skDone').onclick = async () => { const blob = await new Promise((r) => $('sk').toBlob(r, 'image/jpeg', 0.85)); if (sk.strokes.length) { const { row, small } = await addPhoto(blob, 'sketch', S.draft.id); S.draft.photos.push(row.id); const im = document.createElement('img'); im.src = URL.createObjectURL(small); $('thumbs').appendChild(im); } go('rec'); };
   skInit();
   $('gPoint').onclick = () => geomButton('point'); $('gLine').onclick = () => geomButton('line'); $('gArea').onclick = () => geomButton('area');
-  $('syncNow').onclick = sync; $('mk50').onclick = bulkRecords; $('mk20').onclick = bulkPhotos; $('mkReport').onclick = report; $('wipe').onclick = wipe;
+  $('syncNow').onclick = sync; $('syncFull').onclick = syncFull; $('mk50').onclick = bulkRecords; $('mk20').onclick = bulkPhotos; $('mkReport').onclick = report; $('wipe').onclick = wipe;
   document.querySelectorAll('[data-tiles]').forEach((b) => { b.onclick = () => loadTiles(Number(b.dataset.tiles)); });
   setInterval(tick, 15000); tick(); setInterval(gpsShow, 1000);
 })();

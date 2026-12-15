@@ -26,8 +26,9 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
 #log{white-space:pre-wrap;font-size:12px;background:#fff;border:1px solid #d6dde3;border-radius:8px;padding:8px;max-height:40vh;overflow:auto}
 .tl{position:absolute;left:3px;top:2px;font-size:9px;color:#000a}
 </style></head><body>
+<div id="busy" style="display:none;position:fixed;top:0;left:0;right:0;z-index:3000;background:#b5532a;color:#fff;padding:16px 14px;font-weight:bold;font-size:18px;text-align:center;line-height:1.35"><span id="busyT"></span></div>
 <div id="top"><span>Field proof</span><span id="who"></span></div>
-<div id="st"><span id="stNet">proof-6</span><span id="stGps">GPS: searching</span><span id="stClock"></span></div>
+<div id="st"><span id="stNet">proof-7</span><span id="stGps">GPS: searching</span><span id="stClock"></span></div>
 <main>
 <section class="scr on" id="s-home">
   <div id="setup"><label>Your name (once)</label><input type="text" id="name" placeholder="Name"><button id="saveName">Start</button></div>
@@ -72,6 +73,11 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
   <div class="sm" id="pRecT">Records</div><div class="pg"><i id="pRec"></i></div>
   <div class="sm" id="pPhoT">Reduced photos and sketches</div><div class="pg"><i id="pPho"></i></div>
   <h4>Check</h4><div class="sm" id="syncMsg">Not synced yet.</div>
+  <h4>Full-size photos</h4>
+  <div class="sm">They are large. Upload them only on a good signal, or at home. This is a separate button; Sync now never sends them.</div>
+  <button id="syncFull">Upload full-size photos</button>
+  <div class="sm" id="fullT"></div><div class="pg"><i id="pFull"></i></div>
+  <div class="sm" id="fullMsg"></div>
 </section>
 <section class="scr" id="s-proof">
   <div class="sm">Tools for the proof only. They fill the phone the way a field day would.</div>
