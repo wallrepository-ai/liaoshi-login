@@ -1,0 +1,354 @@
+// Field proof (task ZAD, 2026-12-15): a small offline web app that answers one question on a real Android phone:
+// can an installed web app record a full field day with no network (records, photos, map layers, walked geometry)
+// and upload it in the evening without loss? Test data only. Records live in IndexedDB, photo and tile files in the
+// browser's private file store (OPFS), uploads go to the edge function zad-proof.
+'use strict';
+const APP_VERSION = 'proof-3';
+const API = 'https://mzjfnyjparfdeiohlxoa.supabase.co/functions/v1/zad-proof';
+const $ = (id) => document.getElementById(id);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const uuid = () => crypto.randomUUID();
+const mb = (n) => (n / 1048576 >= 1024 ? (n / 1073741824).toFixed(1) + ' GB' : Math.round(n / 1048576) + ' MB');
+
+// The form, as it would come from an expert's spreadsheet: one row per field.
+const FORM = { id: 'context', version: 1, title: 'Excavation context (test form)', fields: [
+  { key: 'pit', label: 'Pit', type: 'choice', options: ['1 Street', '2 Structure', '3 City wall', '4 Gate', '5 Canal section'], must: true },
+  { key: 'kind', label: 'Type', type: 'chips', options: ['layer', 'fill', 'cut', 'wall', 'floor'], must: true },
+  { key: 'color', label: 'Soil color (Munsell)', type: 'choice', options: ['10YR 5/3', '10YR 4/2', '7.5YR 5/4', '2.5Y 6/3'] },
+  { key: 'depth', label: 'Depth (cm)', type: 'number' },
+  { key: 'text', label: 'Description', type: 'text' } ] };
+
+// ---------- storage: IndexedDB for records and photo rows, OPFS for files ----------
+let db, root;
+function openDb() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('fieldproof', 1);
+    r.onupgradeneeded = () => { const d = r.result; d.createObjectStore('records', { keyPath: 'id' }); d.createObjectStore('photos', { keyPath: 'id' }); d.createObjectStore('kv'); d.createObjectStore('blobs'); };
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+}
+const tx = (store, mode, fn) => new Promise((res, rej) => { const t = db.transaction(store, mode); const q = fn(t.objectStore(store)); t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); });
+const put = (s, v, k) => tx(s, 'readwrite', (o) => (k === undefined ? o.put(v) : o.put(v, k)));
+const get = (s, k) => tx(s, 'readonly', (o) => o.get(k));
+const all = (s) => tx(s, 'readonly', (o) => o.getAll());
+async function dir(name) { return root.getDirectoryHandle(name, { create: true }); }
+async function writeFile(d, name, blob) {
+  if (!root) return put('blobs', blob, d + '/' + name);
+  const h = await (await dir(d)).getFileHandle(name, { create: true }); const w = await h.createWritable(); await w.write(blob); await w.close();
+}
+async function readFile(d, name) {
+  if (!root) return get('blobs', d + '/' + name);
+  try { return await (await (await dir(d)).getFileHandle(name)).getFile(); } catch (e) { return null; }
+}
+async function sha256(data) {
+  const buf = typeof data === 'string' ? new TextEncoder().encode(data) : new Uint8Array(await data.arrayBuffer());
+  const d = new Uint8Array(await crypto.subtle.digest('SHA-256', buf));
+  return Array.from(d, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+// ---------- state ----------
+const S = { name: '', device: '', pos: null, draft: null, stats: {}, walk: null };
+function deviceType() {
+  const ua = navigator.userAgent; const sys = /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /iPhone|iPad/.test(ua) ? 'iOS' : 'other';
+  const kind = sys === 'Windows' ? 'laptop' : Math.min(screen.width, screen.height) >= 600 ? 'tablet' : 'phone';
+  return kind + ', ' + sys;
+}
+function times(d = new Date()) {
+  const ub = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Ulaanbaatar', dateStyle: 'short', timeStyle: 'short' }).format(d);
+  return { utc: d.toISOString().slice(0, 16).replace('T', ' ') + ' UTC', ub: ub + ' Ulaanbaatar', iso: d.toISOString() };
+}
+function autoFields() {
+  const t = times(); const p = S.pos;
+  return { person: S.name, device_type: deviceType(), time_utc: t.iso, time_ub: t.ub, online: navigator.onLine, app: APP_VERSION,
+    lat: p ? p.lat : null, lon: p ? p.lon : null, acc_m: p ? p.acc : null, alt_m: p ? p.alt : null, fix_age_s: p ? Math.round((Date.now() - p.at) / 1000) : null };
+}
+
+// ---------- GPS ----------
+function startGps() {
+  if (!navigator.geolocation) { $('stGps').textContent = 'GPS: not offered'; return; }
+  navigator.geolocation.watchPosition((g) => {
+    S.pos = { lat: g.coords.latitude, lon: g.coords.longitude, acc: Math.round(g.coords.accuracy), alt: g.coords.altitude == null ? null : Math.round(g.coords.altitude), at: Date.now() };
+    $('stGps').textContent = 'GPS ±' + S.pos.acc + ' m';
+    if (S.walk) S.walk.pts.push([S.pos.lat, S.pos.lon, S.pos.acc]);
+    if (meMarker) { meMarker.setLatLng([S.pos.lat, S.pos.lon]); if (!mapCentered) { map.setView([S.pos.lat, S.pos.lon], 16); mapCentered = true; } }
+    if (S.walk && walkLine) walkLine.setLatLngs(S.walk.pts.map((p) => [p[0], p[1]]));
+  }, (e) => { $('stGps').textContent = 'GPS: ' + (e.code === 1 ? 'not allowed' : 'no fix'); }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
+}
+
+// ---------- screens ----------
+function go(name) {
+  document.querySelectorAll('.scr').forEach((s) => s.classList.toggle('on', s.id === 's-' + name));
+  document.querySelectorAll('nav div').forEach((n) => n.classList.toggle('on', n.dataset.go === name));
+  if (name === 'home') refreshHome(); if (name === 'recs') showRecs(); if (name === 'map') showMap();
+  window.scrollTo(0, 0);
+}
+function tick() {
+  $('stNet').textContent = navigator.onLine ? 'ONLINE' : 'OFFLINE'; const t = times();
+  $('stClock').textContent = t.ub.slice(11, 16) + ' UB · ' + t.utc.slice(11, 16) + ' UTC';
+}
+
+// ---------- space check ----------
+async function space() {
+  const e = navigator.storage && navigator.storage.estimate ? await navigator.storage.estimate() : {};
+  const persisted = navigator.storage && navigator.storage.persisted ? await navigator.storage.persisted() : null;
+  return { quota: e.quota || 0, usage: e.usage || 0, free: (e.quota || 0) - (e.usage || 0), persisted };
+}
+async function refreshHome() {
+  const recs = await all('records'), phos = await all('photos'); const sp = await space();
+  const wait = recs.filter((r) => !r.synced).length + phos.filter((p) => !p.synced).length;
+  const fullBytes = phos.reduce((a, p) => a + (p.bytes_full || 0), 0);
+  $('cRec').textContent = recs.length; $('cPho').textContent = phos.length;
+  $('cWait').textContent = wait + ' items'; $('cWait').className = wait ? 'warn' : 'ok';
+  $('cFull').textContent = phos.filter((p) => p.bytes_full).length + ' · ' + mb(fullBytes);
+  $('cSpace').textContent = sp.quota ? mb(sp.free) + ' free, ' + mb(sp.usage) + ' used' : 'not told by this browser';
+  $('cSpace').className = sp.free > 2e9 ? 'ok' : 'warn';
+  $('cPersist').textContent = sp.persisted === null ? 'not told' : sp.persisted ? 'yes' : 'no'; $('cPersist').className = sp.persisted ? 'ok' : 'warn';
+  const sw = navigator.serviceWorker && navigator.serviceWorker.controller; $('cSw').textContent = sw ? 'yes' : 'not yet (open once more while online)'; $('cSw').className = sw ? 'ok' : 'warn';
+  // Days left at this device's own pace: the full-size bytes of the last 24 hours.
+  const day = phos.filter((p) => Date.now() - Date.parse(p.at) < 864e5).reduce((a, p) => a + (p.bytes_full || 0) + (p.bytes_small || 0), 0);
+  const days = day > 0 ? Math.floor(sp.free / day) : null;
+  $('spaceMsg').textContent = !sp.quota ? '' : sp.free < 1e9 ? 'Space is short: under 1 GB left for the app. Free space on the phone before the next field day.'
+    : days !== null ? 'At today’s pace (' + mb(day) + ' a day) the space lasts about ' + days + ' more days.' : '';
+  $('spaceMsg').className = 'sm ' + (sp.free < 1e9 || (days !== null && days < 5) ? 'warn' : '');
+  S.stats = { records: recs.length, photos: phos.length, waiting: wait, full_bytes: fullBytes, space: sp };
+}
+
+// ---------- a record ----------
+function newRecord(geom) {
+  S.draft = { id: uuid(), form: FORM.id, form_version: FORM.version, answers: {}, photos: [], geometry: geom || null, auto: autoFields() };
+  const a = S.draft.auto;
+  $('autoBox').innerHTML = '<b>Filled by the app:</b> ' + a.person + ' · ' + a.device_type + '<br>' +
+    (a.lat == null ? 'no position yet' : a.lat.toFixed(5) + ', ' + a.lon.toFixed(5) + ' ±' + a.acc_m + ' m' + (a.alt_m == null ? '' : ' · ' + a.alt_m + ' m')) +
+    '<br>' + a.time_ub + ' · ' + times().utc + (geom ? '<br>Geometry: ' + geom.type + ', ' + geom.points.length + ' point(s)' : '');
+  const box = $('formBox'); box.innerHTML = '';
+  for (const f of FORM.fields) {
+    const l = document.createElement('label'); l.textContent = f.label + (f.must ? ' *' : ''); box.appendChild(l);
+    if (f.type === 'chips') {
+      const w = document.createElement('div');
+      for (const o of f.options) { const c = document.createElement('span'); c.className = 'chip'; c.textContent = o; c.onclick = () => { S.draft.answers[f.key] = o; w.querySelectorAll('.chip').forEach((x) => x.classList.toggle('on', x === c)); }; w.appendChild(c); }
+      box.appendChild(w);
+    } else if (f.type === 'choice') {
+      const s = document.createElement('select'); s.innerHTML = '<option value=""></option>' + f.options.map((o) => '<option>' + o + '</option>').join(''); s.onchange = () => { S.draft.answers[f.key] = s.value; }; box.appendChild(s);
+    } else if (f.type === 'number') {
+      const i = document.createElement('input'); i.type = 'number'; i.inputMode = 'decimal'; i.onchange = () => { S.draft.answers[f.key] = i.value === '' ? null : Number(i.value); }; box.appendChild(i);
+    } else { const t = document.createElement('textarea'); t.rows = 3; t.onchange = () => { S.draft.answers[f.key] = t.value; }; box.appendChild(t); }
+  }
+  $('thumbs').innerHTML = ''; go('rec');
+}
+async function reduce(blob, max = 2000) {
+  const bmp = await createImageBitmap(blob); const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); bmp.close();
+  return new Promise((r) => c.toBlob(r, 'image/jpeg', 0.8));
+}
+async function addPhoto(blob, kind, recordId) {
+  const id = uuid(); const small = kind === 'sketch' ? blob : await reduce(blob);
+  if (kind !== 'sketch') await writeFile('full', id + '.jpg', blob);
+  await writeFile('small', id + '.jpg', small);
+  const row = { id, record: recordId, kind, bytes_full: kind === 'sketch' ? 0 : blob.size, bytes_small: small.size, sha_small: await sha256(small), at: new Date().toISOString(), auto: autoFields(), synced: false };
+  await put('photos', row); return { row, small };
+}
+async function saveRecord() {
+  for (const f of FORM.fields) if (f.must && !S.draft.answers[f.key]) { alert('Please fill: ' + f.label); return; }
+  const d = S.draft; const payload = JSON.stringify({ id: d.id, form: d.form, form_version: d.form_version, answers: d.answers, photos: d.photos, geometry: d.geometry, auto: d.auto });
+  await put('records', { id: d.id, payload, sha: await sha256(payload), at: d.auto.time_utc, title: (d.answers.pit || d.geometry && d.geometry.type || 'Record') + ' · ' + (d.answers.kind || ''), n_photos: d.photos.length, offline: !navigator.onLine, synced: false });
+  S.draft = null; go('home');
+}
+async function showRecs() {
+  const recs = (await all('records')).sort((a, b) => (a.at < b.at ? 1 : -1)); const box = $('recList');
+  box.innerHTML = recs.length ? '' : '<div class="sm">None yet.</div>';
+  for (const r of recs.slice(0, 200)) { const li = document.createElement('div'); li.className = 'li'; li.innerHTML = '<span>' + r.title + '<br><span class="sm">' + r.at.slice(0, 16).replace('T', ' ') + ' UTC · ' + r.n_photos + ' photo(s)' + (r.offline ? ' · made offline' : '') + '</span></span><span class="' + (r.synced ? 'ok' : 'warn') + '">' + (r.synced ? 'in the cloud' : 'waiting') + '</span>'; box.appendChild(li); }
+  if (recs.length > 200) box.insertAdjacentHTML('beforeend', '<div class="sm">and ' + (recs.length - 200) + ' older</div>');
+}
+
+// ---------- sketch ----------
+const sk = { strokes: [], cur: null };
+function skDraw() { const c = $('sk'), g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.strokeStyle = '#e3e8ec'; g.lineWidth = 1;
+  for (let x = 0; x <= c.width; x += 100) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, c.height); g.stroke(); } for (let y = 0; y <= c.height; y += 100) { g.beginPath(); g.moveTo(0, y); g.lineTo(c.width, y); g.stroke(); }
+  g.strokeStyle = '#1c2733'; g.lineWidth = 4; g.lineJoin = g.lineCap = 'round';
+  for (const s of sk.strokes) { g.beginPath(); s.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.stroke(); } }
+function skInit() { const c = $('sk'); const xy = (e) => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * c.width / r.width, (e.clientY - r.top) * c.height / r.height]; };
+  c.onpointerdown = (e) => { sk.cur = [xy(e)]; sk.strokes.push(sk.cur); c.setPointerCapture(e.pointerId); };
+  c.onpointermove = (e) => { if (sk.cur) { sk.cur.push(xy(e)); skDraw(); } }; c.onpointerup = () => { sk.cur = null; }; }
+
+// ---------- map: two offline layers read from the device, a slider between them ----------
+let map, meMarker, mapCentered = false, walkLine, recLayer; const layers = {};
+const LAYER_NAMES = { a: 'Test layer A (warm)', b: 'Test layer B (cool)', none: 'None' };
+function tileLayer(name) {
+  const L_ = L.GridLayer.extend({ createTile(coords, done) {
+    const d = document.createElement('div'); d.style.background = name === 'a' ? '#efe3cf' : '#d5e3ea'; d.style.outline = '1px solid #0002';
+    const lab = document.createElement('span'); lab.className = 'tl'; lab.textContent = name.toUpperCase() + ' ' + coords.z + '/' + coords.x + '/' + coords.y; d.appendChild(lab);
+    readFile('tiles_' + name, coords.z + '_' + coords.x + '_' + coords.y + '.jpg').then((f) => { if (f) { const u = URL.createObjectURL(f); d.style.backgroundImage = 'url(' + u + ')'; d.style.backgroundSize = 'cover'; setTimeout(() => URL.revokeObjectURL(u), 20000); } else lab.textContent += ' (not on device)'; done(null, d); });
+    return d; } });
+  return new L_({ maxZoom: 18, minZoom: 12 });
+}
+async function showMap() {
+  if (!map) {
+    map = L.map('map', { zoomControl: true, attributionControl: false }).setView(S.pos ? [S.pos.lat, S.pos.lon] : [47.9, 106.9], 16); mapCentered = !!S.pos;
+    layers.a = tileLayer('a'); layers.b = tileLayer('b');
+    for (const id of ['baseSel', 'overSel']) $(id).innerHTML = Object.keys(LAYER_NAMES).map((k) => '<option value="' + k + '">' + LAYER_NAMES[k] + '</option>').join('');
+    $('baseSel').value = 'a'; $('overSel').value = 'b'; $('baseSel').onchange = $('overSel').onchange = applyLayers; $('op').oninput = applyLayers;
+    meMarker = L.circleMarker(S.pos ? [S.pos.lat, S.pos.lon] : [47.9, 106.9], { radius: 8, color: '#fff', weight: 2, fillColor: '#1e63d6', fillOpacity: 1 }).addTo(map);
+    recLayer = L.layerGroup().addTo(map); applyLayers();
+  }
+  setTimeout(() => map.invalidateSize(), 50);
+  recLayer.clearLayers();
+  for (const r of await all('records')) { const p = JSON.parse(r.payload); const g = p.geometry;
+    if (g && g.type === 'point') L.circleMarker(g.points[0], { radius: 6, color: '#b5532a', fillOpacity: 0.9 }).addTo(recLayer);
+    else if (g && g.type === 'line') L.polyline(g.points, { color: '#2b6ea3', weight: 4 }).addTo(recLayer);
+    else if (g && g.type === 'area') L.polygon(g.points, { color: '#8a6d10', fillColor: '#d9b44a', fillOpacity: 0.4 }).addTo(recLayer);
+    else if (p.auto.lat != null) L.circleMarker([p.auto.lat, p.auto.lon], { radius: 4, color: '#56677a' }).addTo(recLayer); }
+}
+function applyLayers() {
+  const b = $('baseSel').value, o = $('overSel').value, op = $('op').value / 100; $('opV').textContent = $('op').value;
+  for (const k of ['a', 'b']) map.removeLayer(layers[k]);
+  if (layers[b]) { layers[b].setOpacity(1); layers[b].setZIndex(1); layers[b].addTo(map); }
+  if (layers[o] && o !== b) { layers[o].setOpacity(op); layers[o].setZIndex(2); layers[o].addTo(map); }
+}
+function geomButton(kind) {
+  if (kind === 'point') { if (!S.pos) return alert('No position yet. Wait for the GPS.'); return newRecord({ type: 'point', points: [[S.pos.lat, S.pos.lon]], acc_m: S.pos.acc }); }
+  if (!S.walk) {
+    if (!S.pos) return alert('No position yet. Wait for the GPS.');
+    S.walk = { kind, pts: [[S.pos.lat, S.pos.lon, S.pos.acc]], t0: Date.now() };
+    walkLine = L.polyline([[S.pos.lat, S.pos.lon]], { color: '#b5532a', dashArray: '6 6' }).addTo(map);
+    $(kind === 'line' ? 'gLine' : 'gArea').textContent = 'End'; $(kind === 'line' ? 'gArea' : 'gLine').disabled = true; $('gPoint').disabled = true;
+    $('gMsg').textContent = 'Walking a ' + kind + '. Keep the screen on; press End when you arrive.';
+  } else {
+    const w = S.walk; S.walk = null; map.removeLayer(walkLine); walkLine = null;
+    $('gLine').textContent = 'Line'; $('gArea').textContent = 'Area'; $('gLine').disabled = $('gArea').disabled = $('gPoint').disabled = false;
+    $('gMsg').textContent = 'Point marks where you stand. Press Line or Area, walk it, press End.';
+    newRecord({ type: w.kind, points: w.pts.map((p) => [p[0], p[1]]), acc_m: Math.max(...w.pts.map((p) => p[2])), seconds: Math.round((Date.now() - w.t0) / 1000) });
+  }
+}
+
+// ---------- sync ----------
+async function api(op, opt = {}, params = {}) {
+  const u = new URL(API); u.searchParams.set('op', op); for (const k in params) u.searchParams.set(k, params[k]);
+  const r = await fetch(u, opt); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); return j;
+}
+async function sync() {
+  const btn = $('syncNow'); btn.disabled = true; const msg = $('syncMsg'); const t0 = Date.now(); let lock = null;
+  try {
+    if ('wakeLock' in navigator) lock = await navigator.wakeLock.request('screen').catch(() => null);
+    msg.textContent = 'Asking the cloud what it already has…';
+    let have = await api('have', {}, { device: S.device });
+    const hr = new Map(have.records.map((r) => [r.id, r.sha256])), hp = new Map(have.photos.map((p) => [p.id, p.sha256]));
+    const recs = await all('records'), phos = await all('photos');
+    const todoR = recs.filter((r) => hr.get(r.id) !== r.sha), todoP = phos.filter((p) => hp.get(p.id) !== p.sha_small);
+    let sentBytes = 0;
+    for (let i = 0; i < todoR.length; i += 100) {
+      await api('records', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ device: S.device, person: S.name, records: todoR.slice(i, i + 100).map((r) => ({ id: r.id, sha256: r.sha, payload: r.payload })) }) });
+      $('pRec').style.width = Math.round(100 * Math.min(todoR.length, i + 100) / todoR.length) + '%'; $('pRecT').textContent = 'Records ' + Math.min(todoR.length, i + 100) + ' of ' + todoR.length;
+    }
+    if (!todoR.length) { $('pRec').style.width = '100%'; $('pRecT').textContent = 'Records: nothing new'; }
+    let n = 0;
+    for (const p of todoP) {
+      const f = await readFile('small', p.id + '.jpg'); if (!f) throw new Error('A photo file is missing on the device: ' + p.id);
+      let tries = 0; for (;;) { try { await api('photo', { method: 'POST', headers: { 'content-type': 'image/jpeg' }, body: f }, { device: S.device, id: p.id, record: p.record || '', sha: p.sha_small }); break; } catch (e) { if (++tries >= 3) throw e; await sleep(2000 * tries); } }
+      sentBytes += f.size; n++; $('pPho').style.width = Math.round(100 * n / todoP.length) + '%'; $('pPhoT').textContent = 'Reduced photos and sketches ' + n + ' of ' + todoP.length + ' (' + mb(sentBytes) + ')';
+    }
+    if (!todoP.length) { $('pPho').style.width = '100%'; $('pPhoT').textContent = 'Reduced photos and sketches: nothing new'; }
+    msg.textContent = 'Checking every item against the cloud…';
+    have = await api('have', {}, { device: S.device });
+    const cr = new Map(have.records.map((r) => [r.id, r.sha256])), cp = new Map(have.photos.map((p) => [p.id, p.sha256]));
+    let lostR = 0, lostP = 0;
+    for (const r of recs) { const ok = cr.get(r.id) === r.sha; if (!ok) lostR++; if (r.synced !== ok) { r.synced = ok; await put('records', r); } }
+    for (const p of phos) { const ok = cp.get(p.id) === p.sha_small; if (!ok) lostP++; if (p.synced !== ok) { p.synced = ok; await put('photos', p); } }
+    const secs = Math.round((Date.now() - t0) / 1000);
+    const res = { at: new Date().toISOString(), records: recs.length, photos: phos.length, sent_records: todoR.length, sent_photos: todoP.length, sent_bytes: sentBytes, seconds: secs, missing_records: lostR, missing_photos: lostP };
+    await put('kv', res, 'last_sync');
+    msg.innerHTML = lostR + lostP === 0 ? '<span class="ok">Nothing lost.</span> All ' + recs.length + ' records and ' + phos.length + ' reduced photos are in the cloud, each checked by its checksum. Sent now: ' + todoR.length + ' records, ' + todoP.length + ' photos (' + mb(sentBytes) + ') in ' + secs + ' s.'
+      : '<span class="warn">Not complete:</span> ' + lostR + ' records and ' + lostP + ' photos are not confirmed. Press Sync now again.';
+  } catch (e) { msg.innerHTML = '<span class="warn">Stopped: ' + e.message + '.</span> Nothing is lost on the device. Press Sync now to continue where it stopped.'; }
+  finally { btn.disabled = false; if (lock) lock.release().catch(() => {}); refreshHome(); }
+}
+
+// ---------- proof tools ----------
+function noiseTile(tint) {
+  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'); const im = g.createImageData(256, 256); const d = im.data;
+  for (let i = 0; i < d.length; i += 4) { const v = 120 + Math.random() * 120; d[i] = v * tint[0]; d[i + 1] = v * tint[1]; d[i + 2] = v * tint[2]; d[i + 3] = 255; }
+  g.putImageData(im, 0, 0); return new Promise((r) => c.toBlob(r, 'image/jpeg', 0.9));
+}
+async function loadTiles(targetMb) {
+  if (!S.pos) return alert('No position yet. Wait for the GPS, so the test layers lie where you are.');
+  const msg = $('tMsg'); msg.textContent = 'Preparing…'; const t0 = Date.now();
+  const pool = { a: [], b: [] }; for (let i = 0; i < 12; i++) { pool.a.push(await noiseTile([1, 0.8, 0.5])); pool.b.push(await noiseTile([0.5, 0.8, 1])); }
+  const avg = pool.a.reduce((s, b) => s + b.size, 0) / 12; const total = Math.floor(targetMb * 1048576 / avg); const perZoom = Math.floor(total / 2 / 7); const half = Math.max(1, Math.floor(Math.sqrt(perZoom) / 2));
+  let n = 0, bytes = 0; const want = 2 * 7 * (2 * half) * (2 * half);
+  for (let z = 12; z <= 18; z++) {
+    const k = Math.pow(2, z); const cx = Math.floor((S.pos.lon + 180) / 360 * k); const lr = S.pos.lat * Math.PI / 180; const cy = Math.floor((1 - Math.log(Math.tan(lr) + 1 / Math.cos(lr)) / Math.PI) / 2 * k);
+    for (let x = cx - half; x < cx + half; x++) for (let y = cy - half; y < cy + half; y++) for (const name of ['a', 'b']) {
+      const b = pool[name][n % 12]; await writeFile('tiles_' + name, z + '_' + x + '_' + y + '.jpg', b); n++; bytes += b.size;
+      if (n % 50 === 0) { $('pTil').style.width = Math.round(100 * n / want) + '%'; msg.textContent = n + ' of ' + want + ' tiles, ' + mb(bytes); await sleep(0); }
+    }
+  }
+  $('pTil').style.width = '100%'; const res = { tiles: n, bytes, seconds: Math.round((Date.now() - t0) / 1000) }; await put('kv', res, 'tiles');
+  msg.innerHTML = '<span class="ok">Done:</span> ' + n + ' tiles, ' + mb(bytes) + ' in two layers, zoom 12 to 18 around you, in ' + res.seconds + ' s. Open Map.';
+}
+async function bulkRecords() {
+  for (let i = 0; i < 50; i++) {
+    const a = { pit: FORM.fields[0].options[i % 5], kind: FORM.fields[1].options[i % 5], color: FORM.fields[2].options[i % 4], depth: 10 + i, text: 'Test record made by the proof tool, number ' + (i + 1) + '.' };
+    const id = uuid(); const auto = autoFields(); const payload = JSON.stringify({ id, form: FORM.id, form_version: FORM.version, answers: a, photos: [], geometry: null, auto, test: true });
+    await put('records', { id, payload, sha: await sha256(payload), at: auto.time_utc, title: a.pit + ' · ' + a.kind + ' (test)', n_photos: 0, offline: !navigator.onLine, synced: false });
+    $('pBulk').style.width = (i + 1) * 2 + '%';
+  }
+  $('bMsg').textContent = '50 test records added.'; refreshHome();
+}
+async function bulkPhotos() {
+  const c = document.createElement('canvas'); c.width = 4000; c.height = 3000; const g = c.getContext('2d');
+  for (let i = 0; i < 20; i++) {
+    g.fillStyle = 'hsl(' + (i * 18) + ',40%,60%)'; g.fillRect(0, 0, 4000, 3000);
+    for (let k = 0; k < 2600; k++) { g.fillStyle = 'rgba(' + (Math.random() * 255 | 0) + ',' + (Math.random() * 255 | 0) + ',' + (Math.random() * 255 | 0) + ',0.9)'; g.fillRect(Math.random() * 4000, Math.random() * 3000, 8 + Math.random() * 60, 8 + Math.random() * 60); }
+    const im = g.getImageData(0, 0, 4000, 1100); for (let p = 0; p < im.data.length; p += 4) { const v = (Math.random() - 0.5) * 70; im.data[p] += v; im.data[p + 1] += v; im.data[p + 2] += v; } g.putImageData(im, 0, 0);
+    g.fillStyle = '#000'; g.font = '160px Arial'; g.fillText('TEST PHOTO ' + (i + 1) + '  ' + new Date().toISOString().slice(11, 19), 200, 1600);
+    const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.92)); await addPhoto(blob, 'test', null);
+    $('pBulk').style.width = (i + 1) * 5 + '%'; $('bMsg').textContent = (i + 1) + ' of 20 test photos, last one ' + mb(blob.size); await sleep(0);
+  }
+  refreshHome();
+}
+async function report() {
+  await refreshHome(); const recs = await all('records'), phos = await all('photos'); let bat = null;
+  try { const b = await navigator.getBattery(); bat = { level: Math.round(b.level * 100), charging: b.charging }; } catch (e) { /* not offered */ }
+  const first = recs.map((r) => r.at).sort()[0] || null;
+  const rep = { app: APP_VERSION, at: new Date().toISOString(), person: S.name, device_type: deviceType(), ua: navigator.userAgent, screen: screen.width + 'x' + screen.height, memory_gb: navigator.deviceMemory || null,
+    installed: matchMedia('(display-mode: standalone)').matches, offline_ready: !!(navigator.serviceWorker && navigator.serviceWorker.controller), file_store: root ? 'OPFS' : 'IndexedDB',
+    records: recs.length, records_made_offline: recs.filter((r) => r.offline).length, records_with_geometry: recs.filter((r) => /"geometry":\{/.test(r.payload)).length, first_record: first,
+    photos: phos.length, photos_camera: phos.filter((p) => p.kind === 'camera').length, sketches: phos.filter((p) => p.kind === 'sketch').length, full_bytes: phos.reduce((a, p) => a + p.bytes_full, 0), small_bytes: phos.reduce((a, p) => a + p.bytes_small, 0),
+    waiting: S.stats.waiting, space: S.stats.space, tiles: await get('kv', 'tiles') || null, last_sync: await get('kv', 'last_sync') || null, battery_start: await get('kv', 'battery_start') || null, battery_now: bat, gps: S.pos };
+  $('log').textContent = JSON.stringify(rep, null, 1);
+  try { await api('report', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ device: S.device, report: rep }) }); $('log').textContent = 'Report sent.\n\n' + $('log').textContent; }
+  catch (e) { $('log').textContent = 'Report NOT sent (' + e.message + '). Try again when online.\n\n' + $('log').textContent; }
+}
+async function wipe() {
+  if (!confirm('Delete all proof data on this device?')) return;
+  db.close(); await new Promise((r) => { const q = indexedDB.deleteDatabase('fieldproof'); q.onsuccess = q.onerror = q.onblocked = r; });
+  if (root) for (const d of ['full', 'small', 'tiles_a', 'tiles_b']) await root.removeEntry(d, { recursive: true }).catch(() => {});
+  location.reload();
+}
+
+// ---------- start ----------
+(async function start() {
+  db = await openDb();
+  try { root = await navigator.storage.getDirectory(); await (await (await dir('small')).getFileHandle('.probe', { create: true })).createWritable().then((w) => w.close()); } catch (e) { root = null; }
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  S.device = await get('kv', 'device'); if (!S.device) { S.device = uuid(); await put('kv', S.device, 'device'); }
+  S.name = await get('kv', 'name') || '';
+  if (!(await get('kv', 'battery_start'))) try { const b = await navigator.getBattery(); await put('kv', { level: Math.round(b.level * 100), at: new Date().toISOString() }, 'battery_start'); } catch (e) { /* not offered */ }
+  const ready = () => { $('who').textContent = S.name; $('setup').style.display = 'none'; $('home2').style.display = 'block'; startGps(); refreshHome(); };
+  if (S.name) ready();
+  $('saveName').onclick = async () => { const n = $('name').value.trim(); if (!n) return; S.name = n; await put('kv', n, 'name'); ready(); };
+  document.querySelectorAll('[data-go]').forEach((b) => { b.onclick = () => { if (S.name) go(b.dataset.go); }; });
+  $('newRec').onclick = () => newRecord(null); $('saveRec').onclick = saveRecord; $('cancelRec').onclick = () => { S.draft = null; go('home'); };
+  $('addPhoto').onclick = () => $('cam').click();
+  $('cam').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; const sp = await space(); if (sp.quota && sp.free < f.size * 3 + 5e7) return alert('Not enough space left for this photo. Free space on the phone first.');
+    const { row, small } = await addPhoto(f, 'camera', S.draft.id); S.draft.photos.push(row.id); const im = document.createElement('img'); im.src = URL.createObjectURL(small); $('thumbs').appendChild(im); };
+  $('addSketch').onclick = () => { sk.strokes = []; skDraw(); go('sketch'); };
+  $('skUndo').onclick = () => { sk.strokes.pop(); skDraw(); }; $('skClear').onclick = () => { sk.strokes = []; skDraw(); };
+  $('skDone').onclick = async () => { const blob = await new Promise((r) => $('sk').toBlob(r, 'image/jpeg', 0.85)); if (sk.strokes.length) { const { row, small } = await addPhoto(blob, 'sketch', S.draft.id); S.draft.photos.push(row.id); const im = document.createElement('img'); im.src = URL.createObjectURL(small); $('thumbs').appendChild(im); } go('rec'); };
+  skInit();
+  $('gPoint').onclick = () => geomButton('point'); $('gLine').onclick = () => geomButton('line'); $('gArea').onclick = () => geomButton('area');
+  $('syncNow').onclick = sync; $('mk50').onclick = bulkRecords; $('mk20').onclick = bulkPhotos; $('mkReport').onclick = report; $('wipe').onclick = wipe;
+  document.querySelectorAll('[data-tiles]').forEach((b) => { b.onclick = () => loadTiles(Number(b.dataset.tiles)); });
+  addEventListener('online', tick); addEventListener('offline', tick); setInterval(tick, 15000); tick();
+})();

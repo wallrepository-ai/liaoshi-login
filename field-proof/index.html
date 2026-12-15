@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#27455c"><meta name="robots" content="noindex">
+<title>Field proof</title>
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="stylesheet" href="leaflet.css">
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;font-family:Arial,Helvetica,sans-serif;background:#fbfaf7;color:#1c2733;font-size:16px}
+#top{background:#27455c;color:#fff;padding:10px 12px;font-weight:bold;display:flex;justify-content:space-between}
+#st{background:#e9eef2;padding:5px 12px;font-size:12px;color:#3c4d5c;display:flex;justify-content:space-between;gap:8px}
+main{padding:10px 12px 76px}.scr{display:none}.scr.on{display:block}
+button,.btn{display:block;width:100%;border:2px solid #27455c;border-radius:10px;padding:13px;text-align:center;font-weight:bold;margin:8px 0;background:#fff;color:#1c2733;font-size:16px}
+button.p{background:#b5532a;border-color:#b5532a;color:#fff;font-size:19px;padding:16px}button:disabled{opacity:.45}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.g3{grid-template-columns:1fr 1fr 1fr}
+label{display:block;font-size:13px;color:#56677a;margin:10px 0 3px}
+input[type=text],input[type=number],select,textarea{width:100%;border:1.5px solid #8796a5;border-radius:8px;padding:11px;font-size:16px;background:#fff}
+.auto{background:#eef3e6;border:1px dashed #7c9160;border-radius:8px;padding:8px 10px;font-size:13px;line-height:1.5}
+.chip{display:inline-block;border:1.5px solid #8796a5;border-radius:16px;padding:8px 13px;margin:3px 4px 3px 0;background:#fff}.chip.on{background:#27455c;color:#fff;border-color:#27455c}
+.li{border-bottom:1px solid #d6dde3;padding:9px 0;display:flex;justify-content:space-between;gap:10px}.li span:last-child{text-align:right}
+h4{margin:16px 0 4px;font-size:13px;color:#27455c;text-transform:uppercase;letter-spacing:.4px}
+.ok{color:#2e7032;font-weight:bold}.warn{color:#b5532a;font-weight:bold}.sm{font-size:13px;color:#56677a;line-height:1.4}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c2733;background:#fff;z-index:2000}nav div{flex:1;text-align:center;padding:14px 0;font-size:13px}nav .on{font-weight:bold;background:#e9eef2}
+.pg{height:10px;background:#d6dde3;border-radius:5px;overflow:hidden;margin:4px 0 9px}.pg i{display:block;height:100%;width:0;background:#2e7032}
+#map{height:46vh;border:1px solid #8796a5;border-radius:8px}#sk{border:1.5px solid #8796a5;border-radius:8px;background:#fff;touch-action:none;width:100%}
+.thumbs img{width:64px;height:64px;object-fit:cover;border-radius:6px;margin:4px 4px 0 0}
+#log{white-space:pre-wrap;font-size:12px;background:#fff;border:1px solid #d6dde3;border-radius:8px;padding:8px;max-height:40vh;overflow:auto}
+.tl{position:absolute;left:3px;top:2px;font-size:9px;color:#000a}
+</style></head><body>
+<div id="top"><span>Field proof</span><span id="who"></span></div>
+<div id="st"><span id="stNet"></span><span id="stGps">GPS: none yet</span><span id="stClock"></span></div>
+<main>
+<section class="scr on" id="s-home">
+  <div id="setup"><label>Your name (once)</label><input type="text" id="name" placeholder="Name"><button id="saveName">Start</button></div>
+  <div id="home2" style="display:none">
+  <button class="p" id="newRec">+ New record</button>
+  <div class="grid"><button data-go="map">Map</button><button data-go="recs">My records</button></div>
+  <h4>On this device</h4>
+  <div class="li"><span>Records</span><b id="cRec">0</b></div><div class="li"><span>Photos</span><b id="cPho">0</b></div>
+  <div class="li"><span>Waiting to upload</span><span id="cWait" class="warn">0</span></div>
+  <div class="li"><span>Full-size photos kept</span><span id="cFull">0</span></div>
+  <div class="li"><span>Space for this app</span><span id="cSpace">?</span></div>
+  <div class="li"><span>Protected from clean-up</span><span id="cPersist">?</span></div>
+  <div class="li"><span>Works with no network</span><span id="cSw">?</span></div>
+  <div class="sm" id="spaceMsg"></div>
+  </div>
+</section>
+<section class="scr" id="s-rec">
+  <div class="auto" id="autoBox"></div>
+  <div id="formBox"></div>
+  <div class="grid"><button id="addPhoto">Photo</button><button id="addSketch">Sketch</button></div>
+  <input type="file" id="cam" accept="image/*" capture="environment" style="display:none">
+  <div class="thumbs" id="thumbs"></div>
+  <button class="p" id="saveRec">Save record</button><button id="cancelRec">Back without saving</button>
+</section>
+<section class="scr" id="s-sketch">
+  <canvas id="sk" width="900" height="1100"></canvas>
+  <div class="grid g3"><button id="skUndo">Undo</button><button id="skClear">Clear</button><button id="skDone">Done</button></div>
+</section>
+<section class="scr" id="s-recs"><h4>My records (newest first)</h4><div id="recList"></div></section>
+<section class="scr" id="s-map">
+  <div id="map"></div>
+  <div class="grid g3"><button id="gPoint">Point</button><button id="gLine">Line</button><button id="gArea">Area</button></div>
+  <div class="sm" id="gMsg">Point marks where you stand. Press Line or Area, walk it, press End.</div>
+  <h4>Layers</h4>
+  <div class="grid"><div><label>Base</label><select id="baseSel"></select></div><div><label>Over it</label><select id="overSel"></select></div></div>
+  <label>Upper layer shows through at <span id="opV">50</span>% (slide to fade it)</label><input type="range" id="op" min="0" max="100" value="50" style="width:100%">
+</section>
+<section class="scr" id="s-sync">
+  <button class="p" id="syncNow">Sync now</button>
+  <div class="sm">Keep this screen open while it runs.</div>
+  <h4>Sending</h4>
+  <div class="sm" id="pRecT">Records</div><div class="pg"><i id="pRec"></i></div>
+  <div class="sm" id="pPhoT">Reduced photos and sketches</div><div class="pg"><i id="pPho"></i></div>
+  <h4>Check</h4><div class="sm" id="syncMsg">Not synced yet.</div>
+</section>
+<section class="scr" id="s-proof">
+  <div class="sm">Tools for the proof only. They fill the phone the way a field day would.</div>
+  <h4>1. Map layers</h4>
+  <div class="grid g3"><button data-tiles="100">100 MB</button><button data-tiles="500">500 MB</button><button data-tiles="1000">1 GB</button></div>
+  <div class="sm" id="tMsg">No test layers yet.</div><div class="pg"><i id="pTil"></i></div>
+  <h4>2. Bulk test data</h4>
+  <div class="grid"><button id="mk50">Make 50 test records</button><button id="mk20">Add 20 test photos (4 MB each)</button></div>
+  <div class="sm" id="bMsg"></div><div class="pg"><i id="pBulk"></i></div>
+  <h4>3. Report</h4>
+  <button id="mkReport">Show and send the report</button>
+  <div id="log"></div>
+  <h4>Reset</h4><button id="wipe">Delete everything on this device (proof only)</button>
+</section>
+</main>
+<nav><div data-go="home" class="on">Home</div><div data-go="recs">Records</div><div data-go="map">Map</div><div data-go="sync">Sync</div><div data-go="proof">Proof</div></nav>
+<script src="leaflet.js"></script><script src="app.js"></script>
+</body></html>
