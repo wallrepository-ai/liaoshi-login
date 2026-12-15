@@ -28,7 +28,7 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
 </style></head><body>
 <div id="busy" style="display:none;position:fixed;top:0;left:0;right:0;z-index:3000;background:#b5532a;color:#fff;padding:16px 14px;font-weight:bold;font-size:18px;text-align:center;line-height:1.35"><span id="busyT"></span></div>
 <div id="top"><span>Field proof</span><span id="who"></span></div>
-<div id="st"><span id="stNet">proof-8</span><span id="stGps">GPS: searching</span><span id="stClock"></span></div>
+<div id="st"><span id="stNet">proof-9</span><span id="stGps">GPS: searching</span><span id="stClock"></span></div>
 <main>
 <section class="scr on" id="s-home">
   <div id="setup"><label>Your name (once)</label><input type="text" id="name" placeholder="Name"><button id="saveName">Start</button></div>
@@ -87,6 +87,10 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
   <h4>2. Bulk test data</h4>
   <div class="grid"><button id="mk50">Make 50 test records</button><button id="mk20">Add 20 test photos (4 MB each)</button></div>
   <div class="sm" id="bMsg"></div><div class="pg"><i id="pBulk"></i></div>
+  <h4>Experiment: upload after leaving the app</h4>
+  <div class="sm">First add 20 test photos above. Then press this, and leave the app.</div>
+  <button id="bgUp">Upload waiting photos in the background</button>
+  <div class="sm" id="bgMsg"></div>
   <h4>3. Report</h4>
   <button id="mkReport">Show and send the report</button>
   <div id="log"></div>

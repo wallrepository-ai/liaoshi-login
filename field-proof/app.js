@@ -5,7 +5,7 @@
 // Owner's rule (2026-12-15): the app never tests whether there is a network. It touches the network only when the
 // user presses Sync now or sends the report.
 'use strict';
-const APP_VERSION = 'proof-8';
+const APP_VERSION = 'proof-9';
 const API = 'https://mzjfnyjparfdeiohlxoa.supabase.co/functions/v1/zad-proof';
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -257,6 +257,7 @@ async function sync() {
     const hr = new Map(have.records.map((r) => [r.id, r.sha256])), hp = new Map(have.photos.map((p) => [p.id, p.sha256]));
     const recs = await all('records'), phos = await all('photos');
     const todoR = recs.filter((r) => hr.get(r.id) !== r.sha), todoP = phos.filter((p) => hp.get(p.id) !== p.sha_small);
+    const bg = await get('kv', 'bg_started'); if (bg && !bg.checked) { const arrived = phos.filter((p) => !p.synced && hp.get(p.id) === p.sha_small).length; bg.checked = true; await put('kv', bg, 'bg_started'); await put('kv', { at: new Date().toISOString(), started: bg.photos, arrived_in_background: arrived, left_for_sync: todoP.length }, 'bg_result'); }
     let sentBytes = 0; msg.textContent = 'Sending. Keep this screen open.';
     for (let i = 0; i < todoR.length; i += 100) {
       await api('records', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ device: S.device, person: S.name, records: todoR.slice(i, i + 100).map((r) => ({ id: r.id, sha256: r.sha, payload: r.payload })) }) });
@@ -366,10 +367,29 @@ async function report() {
     installed: matchMedia('(display-mode: standalone)').matches, offline_ready: !!(navigator.serviceWorker && navigator.serviceWorker.controller), file_store: root ? 'OPFS' : 'IndexedDB',
     records: recs.length, records_with_geometry: recs.filter((r) => /"geometry":\{/.test(r.payload)).length, first_record: first,
     photos: phos.length, photos_camera: phos.filter((p) => p.kind === 'camera').length, sketches: phos.filter((p) => p.kind === 'sketch').length, full_bytes: phos.reduce((a, p) => a + p.bytes_full, 0), small_bytes: phos.reduce((a, p) => a + p.bytes_small, 0),
-    waiting: S.stats.waiting, space: S.stats.space, tiles: await get('kv', 'tiles') || null, last_sync: await get('kv', 'last_sync') || null, last_full: await get('kv', 'last_full') || null, battery_start: await get('kv', 'battery_start') || null, battery_now: bat, gps: S.pos };
+    waiting: S.stats.waiting, space: S.stats.space, tiles: await get('kv', 'tiles') || null, last_sync: await get('kv', 'last_sync') || null, last_full: await get('kv', 'last_full') || null, bg_started: await get('kv', 'bg_started') || null, bg_result: await get('kv', 'bg_result') || null, battery_start: await get('kv', 'battery_start') || null, battery_now: bat, gps: S.pos };
   $('log').textContent = JSON.stringify(rep, null, 1);
   try { await api('report', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ device: S.device, report: rep }) }); $('log').textContent = 'Report sent.\n\n' + $('log').textContent; }
   catch (e) { $('log').textContent = 'Report NOT sent (' + e.message + '). Press the button again when there is a connection.\n\n' + $('log').textContent; }
+}
+// Experiment (owner's finding: an upload stops when he leaves the app): hand the waiting reduced photos to the
+// browser's Background Fetch, which keeps sending under a system notification after the app is left. Started only
+// by the user's press. Afterwards Sync now checks every item against the cloud as usual.
+async function bgUpload() {
+  const msg = $('bgMsg');
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    if (!('backgroundFetch' in reg)) { msg.innerHTML = '<span class="warn">This browser does not offer background upload.</span>'; return; }
+    const todo = (await all('photos')).filter((p) => !p.synced); if (!todo.length) { msg.textContent = 'Nothing is waiting. Add 20 test photos first.'; return; }
+    const reqs = []; let total = 0;
+    for (const p of todo) { const f = await readFile('small', p.id + '.jpg'); if (!f) continue; total += f.size;
+      const u = new URL(API); u.searchParams.set('op', 'photo'); u.searchParams.set('device', S.device); u.searchParams.set('id', p.id); u.searchParams.set('record', p.record || ''); u.searchParams.set('sha', p.sha_small);
+      reqs.push(new Request(u, { method: 'POST', headers: { 'content-type': 'image/jpeg' }, body: f })); }
+    const id = 'up-' + Date.now();
+    await reg.backgroundFetch.fetch(id, reqs, { title: 'Field proof: uploading ' + reqs.length + ' photos', icons: [{ src: 'icon-192.png', sizes: '192x192', type: 'image/png' }], downloadTotal: 0 });
+    await put('kv', { id, at: new Date().toISOString(), photos: reqs.length, bytes: total }, 'bg_started');
+    msg.innerHTML = '<span class="ok">Started:</span> ' + reqs.length + ' photos, ' + mb(total) + '. Now leave the app (open another app, or lock the phone). A notification shows the upload. When it is gone, come back, open Sync and press Sync now: it must say that nothing new had to be sent.';
+  } catch (e) { msg.innerHTML = '<span class="warn">Could not start: ' + e.message + '</span>'; }
 }
 async function wipe() {
   if (!confirm('Delete all proof data on this device?')) return;
@@ -400,7 +420,7 @@ async function wipe() {
   $('skDone').onclick = async () => { const blob = await new Promise((r) => $('sk').toBlob(r, 'image/jpeg', 0.85)); if (sk.strokes.length) { const { row, small } = await addPhoto(blob, 'sketch', S.draft.id); S.draft.photos.push(row.id); const im = document.createElement('img'); im.src = URL.createObjectURL(small); $('thumbs').appendChild(im); } go('rec'); };
   skInit();
   $('gPoint').onclick = () => geomButton('point'); $('gLine').onclick = () => geomButton('line'); $('gArea').onclick = () => geomButton('area');
-  $('syncNow').onclick = sync; $('syncFull').onclick = syncFull; $('mk50').onclick = bulkRecords; $('mk20').onclick = bulkPhotos; $('mkReport').onclick = report; $('wipe').onclick = wipe;
+  $('syncNow').onclick = sync; $('syncFull').onclick = syncFull; $('mk50').onclick = bulkRecords; $('mk20').onclick = bulkPhotos; $('mkReport').onclick = report; $('wipe').onclick = wipe; $('bgUp').onclick = bgUpload;
   document.querySelectorAll('[data-tiles]').forEach((b) => { b.onclick = () => loadTiles(Number(b.dataset.tiles)); });
   setInterval(tick, 15000); tick(); setInterval(gpsShow, 1000);
 })();
