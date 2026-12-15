@@ -2,8 +2,10 @@
 // can an installed web app record a full field day with no network (records, photos, map layers, walked geometry)
 // and upload it in the evening without loss? Test data only. Records live in IndexedDB, photo and tile files in the
 // browser's private file store (OPFS), uploads go to the edge function zad-proof.
+// Owner's rule (2026-12-15): the app never tests whether there is a network. It touches the network only when the
+// user presses Sync now or sends the report.
 'use strict';
-const APP_VERSION = 'proof-3';
+const APP_VERSION = 'proof-4';
 const API = 'https://mzjfnyjparfdeiohlxoa.supabase.co/functions/v1/zad-proof';
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -59,7 +61,7 @@ function times(d = new Date()) {
 }
 function autoFields() {
   const t = times(); const p = S.pos;
-  return { person: S.name, device_type: deviceType(), time_utc: t.iso, time_ub: t.ub, online: navigator.onLine, app: APP_VERSION,
+  return { person: S.name, device_type: deviceType(), time_utc: t.iso, time_ub: t.ub, app: APP_VERSION,
     lat: p ? p.lat : null, lon: p ? p.lon : null, acc_m: p ? p.acc : null, alt_m: p ? p.alt : null, fix_age_s: p ? Math.round((Date.now() - p.at) / 1000) : null };
 }
 
@@ -83,7 +85,7 @@ function go(name) {
   window.scrollTo(0, 0);
 }
 function tick() {
-  $('stNet').textContent = navigator.onLine ? 'ONLINE' : 'OFFLINE'; const t = times();
+  const t = times();
   $('stClock').textContent = t.ub.slice(11, 16) + ' UB · ' + t.utc.slice(11, 16) + ' UTC';
 }
 
@@ -103,7 +105,7 @@ async function refreshHome() {
   $('cSpace').textContent = sp.quota ? mb(sp.free) + ' free, ' + mb(sp.usage) + ' used' : 'not told by this browser';
   $('cSpace').className = sp.free > 2e9 ? 'ok' : 'warn';
   $('cPersist').textContent = sp.persisted === null ? 'not told' : sp.persisted ? 'yes' : 'no'; $('cPersist').className = sp.persisted ? 'ok' : 'warn';
-  const sw = navigator.serviceWorker && navigator.serviceWorker.controller; $('cSw').textContent = sw ? 'yes' : 'not yet (open once more while online)'; $('cSw').className = sw ? 'ok' : 'warn';
+  const sw = navigator.serviceWorker && navigator.serviceWorker.controller; $('cSw').textContent = sw ? 'yes' : 'not yet (close the app and open it once more)'; $('cSw').className = sw ? 'ok' : 'warn';
   // Days left at this device's own pace: the full-size bytes of the last 24 hours.
   const day = phos.filter((p) => Date.now() - Date.parse(p.at) < 864e5).reduce((a, p) => a + (p.bytes_full || 0) + (p.bytes_small || 0), 0);
   const days = day > 0 ? Math.floor(sp.free / day) : null;
@@ -151,13 +153,13 @@ async function addPhoto(blob, kind, recordId) {
 async function saveRecord() {
   for (const f of FORM.fields) if (f.must && !S.draft.answers[f.key]) { alert('Please fill: ' + f.label); return; }
   const d = S.draft; const payload = JSON.stringify({ id: d.id, form: d.form, form_version: d.form_version, answers: d.answers, photos: d.photos, geometry: d.geometry, auto: d.auto });
-  await put('records', { id: d.id, payload, sha: await sha256(payload), at: d.auto.time_utc, title: (d.answers.pit || d.geometry && d.geometry.type || 'Record') + ' · ' + (d.answers.kind || ''), n_photos: d.photos.length, offline: !navigator.onLine, synced: false });
+  await put('records', { id: d.id, payload, sha: await sha256(payload), at: d.auto.time_utc, title: (d.answers.pit || d.geometry && d.geometry.type || 'Record') + ' · ' + (d.answers.kind || ''), n_photos: d.photos.length, synced: false });
   S.draft = null; go('home');
 }
 async function showRecs() {
   const recs = (await all('records')).sort((a, b) => (a.at < b.at ? 1 : -1)); const box = $('recList');
   box.innerHTML = recs.length ? '' : '<div class="sm">None yet.</div>';
-  for (const r of recs.slice(0, 200)) { const li = document.createElement('div'); li.className = 'li'; li.innerHTML = '<span>' + r.title + '<br><span class="sm">' + r.at.slice(0, 16).replace('T', ' ') + ' UTC · ' + r.n_photos + ' photo(s)' + (r.offline ? ' · made offline' : '') + '</span></span><span class="' + (r.synced ? 'ok' : 'warn') + '">' + (r.synced ? 'in the cloud' : 'waiting') + '</span>'; box.appendChild(li); }
+  for (const r of recs.slice(0, 200)) { const li = document.createElement('div'); li.className = 'li'; li.innerHTML = '<span>' + r.title + '<br><span class="sm">' + r.at.slice(0, 16).replace('T', ' ') + ' UTC · ' + r.n_photos + ' photo(s)' + '</span></span><span class="' + (r.synced ? 'ok' : 'warn') + '">' + (r.synced ? 'in the cloud' : 'waiting') + '</span>'; box.appendChild(li); }
   if (recs.length > 200) box.insertAdjacentHTML('beforeend', '<div class="sm">and ' + (recs.length - 200) + ' older</div>');
 }
 
@@ -259,7 +261,7 @@ async function sync() {
     await put('kv', res, 'last_sync');
     msg.innerHTML = lostR + lostP === 0 ? '<span class="ok">Nothing lost.</span> All ' + recs.length + ' records and ' + phos.length + ' reduced photos are in the cloud, each checked by its checksum. Sent now: ' + todoR.length + ' records, ' + todoP.length + ' photos (' + mb(sentBytes) + ') in ' + secs + ' s.'
       : '<span class="warn">Not complete:</span> ' + lostR + ' records and ' + lostP + ' photos are not confirmed. Press Sync now again.';
-  } catch (e) { msg.innerHTML = '<span class="warn">Stopped: ' + e.message + '.</span> Nothing is lost on the device. Press Sync now to continue where it stopped.'; }
+  } catch (e) { msg.innerHTML = '<span class="warn">Stopped: ' + (e.message === 'Failed to fetch' ? 'no connection' : e.message) + '.</span> Nothing is lost on the device. Press Sync now to continue where it stopped.'; }
   finally { btn.disabled = false; if (lock) lock.release().catch(() => {}); refreshHome(); }
 }
 
@@ -289,7 +291,7 @@ async function bulkRecords() {
   for (let i = 0; i < 50; i++) {
     const a = { pit: FORM.fields[0].options[i % 5], kind: FORM.fields[1].options[i % 5], color: FORM.fields[2].options[i % 4], depth: 10 + i, text: 'Test record made by the proof tool, number ' + (i + 1) + '.' };
     const id = uuid(); const auto = autoFields(); const payload = JSON.stringify({ id, form: FORM.id, form_version: FORM.version, answers: a, photos: [], geometry: null, auto, test: true });
-    await put('records', { id, payload, sha: await sha256(payload), at: auto.time_utc, title: a.pit + ' · ' + a.kind + ' (test)', n_photos: 0, offline: !navigator.onLine, synced: false });
+    await put('records', { id, payload, sha: await sha256(payload), at: auto.time_utc, title: a.pit + ' · ' + a.kind + ' (test)', n_photos: 0, synced: false });
     $('pBulk').style.width = (i + 1) * 2 + '%';
   }
   $('bMsg').textContent = '50 test records added.'; refreshHome();
@@ -312,12 +314,12 @@ async function report() {
   const first = recs.map((r) => r.at).sort()[0] || null;
   const rep = { app: APP_VERSION, at: new Date().toISOString(), person: S.name, device_type: deviceType(), ua: navigator.userAgent, screen: screen.width + 'x' + screen.height, memory_gb: navigator.deviceMemory || null,
     installed: matchMedia('(display-mode: standalone)').matches, offline_ready: !!(navigator.serviceWorker && navigator.serviceWorker.controller), file_store: root ? 'OPFS' : 'IndexedDB',
-    records: recs.length, records_made_offline: recs.filter((r) => r.offline).length, records_with_geometry: recs.filter((r) => /"geometry":\{/.test(r.payload)).length, first_record: first,
+    records: recs.length, records_with_geometry: recs.filter((r) => /"geometry":\{/.test(r.payload)).length, first_record: first,
     photos: phos.length, photos_camera: phos.filter((p) => p.kind === 'camera').length, sketches: phos.filter((p) => p.kind === 'sketch').length, full_bytes: phos.reduce((a, p) => a + p.bytes_full, 0), small_bytes: phos.reduce((a, p) => a + p.bytes_small, 0),
     waiting: S.stats.waiting, space: S.stats.space, tiles: await get('kv', 'tiles') || null, last_sync: await get('kv', 'last_sync') || null, battery_start: await get('kv', 'battery_start') || null, battery_now: bat, gps: S.pos };
   $('log').textContent = JSON.stringify(rep, null, 1);
   try { await api('report', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ device: S.device, report: rep }) }); $('log').textContent = 'Report sent.\n\n' + $('log').textContent; }
-  catch (e) { $('log').textContent = 'Report NOT sent (' + e.message + '). Try again when online.\n\n' + $('log').textContent; }
+  catch (e) { $('log').textContent = 'Report NOT sent (' + e.message + '). Press the button again when there is a connection.\n\n' + $('log').textContent; }
 }
 async function wipe() {
   if (!confirm('Delete all proof data on this device?')) return;
@@ -350,5 +352,5 @@ async function wipe() {
   $('gPoint').onclick = () => geomButton('point'); $('gLine').onclick = () => geomButton('line'); $('gArea').onclick = () => geomButton('area');
   $('syncNow').onclick = sync; $('mk50').onclick = bulkRecords; $('mk20').onclick = bulkPhotos; $('mkReport').onclick = report; $('wipe').onclick = wipe;
   document.querySelectorAll('[data-tiles]').forEach((b) => { b.onclick = () => loadTiles(Number(b.dataset.tiles)); });
-  addEventListener('online', tick); addEventListener('offline', tick); setInterval(tick, 15000); tick();
+  setInterval(tick, 15000); tick();
 })();
