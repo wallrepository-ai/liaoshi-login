@@ -5,12 +5,12 @@
 // Owner's rule (2026-12-15): the app never tests whether there is a network. It touches the network only when the
 // user presses Sync now or sends the report.
 'use strict';
-const APP_VERSION = 'proof-4';
+const APP_VERSION = 'proof-5';
 const API = 'https://mzjfnyjparfdeiohlxoa.supabase.co/functions/v1/zad-proof';
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const uuid = () => crypto.randomUUID();
-const mb = (n) => (n / 1048576 >= 1024 ? (n / 1073741824).toFixed(1) + ' GB' : Math.round(n / 1048576) + ' MB');
+const mb = (n) => (n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : n >= 10485760 ? Math.round(n / 1048576) + ' MB' : n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.round(n / 1024) + ' KB');
 
 // The form, as it would come from an expert's spreadsheet: one row per field.
 const FORM = { id: 'context', version: 1, title: 'Excavation context (test form)', fields: [
@@ -226,7 +226,11 @@ function geomButton(kind) {
 // ---------- sync ----------
 async function api(op, opt = {}, params = {}) {
   const u = new URL(API); u.searchParams.set('op', op); for (const k in params) u.searchParams.set(k, params[k]);
-  const r = await fetch(u, opt); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); return j;
+  // A time limit on every request: a weak signal that comes and goes must stop the sync cleanly, never hang the phone.
+  const ac = new AbortController(); const timer = setTimeout(() => ac.abort(), op === 'photo' ? 90000 : 30000);
+  try { const r = await fetch(u, { ...opt, signal: ac.signal }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); return j; }
+  catch (e) { throw new Error(e.name === 'AbortError' || e.message === 'Failed to fetch' ? 'the connection is too weak or gone' : e.message); }
+  finally { clearTimeout(timer); }
 }
 async function sync() {
   const btn = $('syncNow'); btn.disabled = true; const msg = $('syncMsg'); const t0 = Date.now(); let lock = null;
@@ -261,7 +265,7 @@ async function sync() {
     await put('kv', res, 'last_sync');
     msg.innerHTML = lostR + lostP === 0 ? '<span class="ok">Nothing lost.</span> All ' + recs.length + ' records and ' + phos.length + ' reduced photos are in the cloud, each checked by its checksum. Sent now: ' + todoR.length + ' records, ' + todoP.length + ' photos (' + mb(sentBytes) + ') in ' + secs + ' s.'
       : '<span class="warn">Not complete:</span> ' + lostR + ' records and ' + lostP + ' photos are not confirmed. Press Sync now again.';
-  } catch (e) { msg.innerHTML = '<span class="warn">Stopped: ' + (e.message === 'Failed to fetch' ? 'no connection' : e.message) + '.</span> Nothing is lost on the device. Press Sync now to continue where it stopped.'; }
+  } catch (e) { msg.innerHTML = '<span class="warn">Stopped: ' + e.message + '.</span> Nothing is lost on the device. Press Sync now to continue where it stopped.'; }
   finally { btn.disabled = false; if (lock) lock.release().catch(() => {}); refreshHome(); }
 }
 
