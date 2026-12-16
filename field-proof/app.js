@@ -5,7 +5,7 @@
 // Owner's rule (2026-12-15): the app never tests whether there is a network. It touches the network only when the
 // user presses Sync now or sends the report.
 'use strict';
-const APP_VERSION = 'trial-13';
+const APP_VERSION = 'trial-14';
 const API = 'https://mzjfnyjparfdeiohlxoa.supabase.co/functions/v1/zad-proof';
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -23,10 +23,13 @@ const REL_PAIRS = [['is above', 'is below'], ['cuts', 'is cut by'], ['fills', 'i
 const RELS = [...new Set(REL_PAIRS.flat())]; const REL_INV = {}; for (const [a, b] of REL_PAIRS) { REL_INV[a] = b; REL_INV[b] = a; }
 const LEVEL_POS = ['NW', 'N', 'NE', 'W', 'Center', 'E', 'SW', 'S', 'SE'];
 const strat = (recs, area) => recs.filter((r) => (r.form === 'locus' || r.form === 'feature') && r.answers.code && (!area || r.answers.area === area));
-function nextNo(recs, forms, area, factor) {
-  const base = (AREAS.indexOf(area) + 1) * factor; const used = recs.filter((r) => forms.includes(r.form) && r.answers.area === area).map((r) => r.answers.number || 0);
-  return Math.max(base, ...used) + 1;
+function nextNo(recs, forms, area, kind) {
+  const mine = recs.filter((r) => forms.includes(r.form) && r.answers.area === area).map((r) => r.answers.number); const used = new Set(mine);
+  for (const [f, t] of (((S.blocks || {})[area] || {})[kind] || [])) for (let i = f; i <= t; i++) if (!used.has(i)) return i;
+  // No numbers left on this tablet for the area: a provisional number that carries the tablet's mark, so it cannot clash.
+  const tag = '-T' + S.device.slice(0, 2).toUpperCase() + '-'; return tag + (mine.filter((n) => String(n).startsWith(tag)).length + 1);
 }
+const provNote = (a) => (typeof a.number === 'string' ? '   PROVISIONAL: this tablet has no numbers left for Area ' + a.area + '. With internet, open Sync and take numbers.' : '');
 const areaField = { key: 'area', label: 'Area', type: 'chips', options: AREAS, must: true, kept: true };
 const numField = (label) => ({ key: 'number', label: label + ', given by the app', type: 'auto' });
 const stratFields = [
@@ -36,7 +39,7 @@ const stratFields = [
   { key: 'square', label: 'Square(s), typed, where no Square was recorded', type: 'line' }, { key: 'phase', label: 'Phase', type: 'line' },
   { key: 'relations', label: 'Stratigraphic relations', type: 'relations' },
   { key: 'upper', label: 'Upper levels', type: 'levels' }, { key: 'lower', label: 'Lower levels', type: 'levels' } ];
-const stratDerive = (letter, forms) => (a, recs) => { if (a.area && !a.number) a.number = nextNo(recs, ['locus', 'feature'], a.area, 100); a.code = a.area ? (typeof letter === 'function' ? letter(a) : letter) + '27' + a.area + a.number : null; return { number: a.code || 'choose the area first' }; };
+const stratDerive = (letter, forms) => (a, recs) => { if (a.area && !a.number) a.number = nextNo(recs, ['locus', 'feature'], a.area, 'unit'); a.code = a.area ? (typeof letter === 'function' ? letter(a) : letter) + '27' + a.area + a.number : null; return { number: a.code ? a.code + provNote(a) : 'choose the area first' }; };
 const belongs = { key: 'belongs', label: 'Belongs to (area, locus, feature, basket)', type: 'choice', options: (recs) => recs.filter((r) => r.answers.code).map((r) => r.answers.code + ' · ' + (r.answers.definition || r.answers.type || r.form)) };
 const FORMS = {
   area: { id: 'area', version: 1, name: 'Area', about: 'An excavation area: opened once, by the area manager.', fields: [
@@ -61,7 +64,7 @@ const FORMS = {
     { key: 'upper', label: 'Upper level', type: 'number' }, { key: 'lower', label: 'Lower level', type: 'number' },
     { key: 'kept_what', label: 'What was kept from the basket', type: 'text' }, { key: 'discarded', label: 'What was discarded from the basket', type: 'text' },
     { key: 'comments', label: 'Comments', type: 'text' } ],
-    derive: (a, recs) => { if (!a.parent) { a.code = null; return { number: 'choose the locus or feature first' }; } a.area = a.parent[3]; if (!a.number) a.number = nextNo(recs, ['basket'], a.area, 1000); a.code = 'B27' + a.area + a.number; return { number: a.code + '    tag: ZBK / Area ' + a.area + ' / ' + a.parent.split(' ')[0] + ' / ' + a.code }; },
+    derive: (a, recs) => { if (!a.parent) { a.code = null; return { number: 'choose the locus or feature first' }; } a.area = a.parent[3]; if (!a.number) a.number = nextNo(recs, ['basket'], a.area, 'basket'); a.code = 'B27' + a.area + a.number; return { number: a.code + provNote(a) + '    tag: ZBK / Area ' + a.area + ' / ' + a.parent.split(' ')[0] + ' / ' + a.code }; },
     title: (a) => a.code + ' · ' + (a.contents || []).join(', ') + ' · ' + a.parent.split(' ')[0] },
   object: { id: 'object', version: 1, name: 'Object', about: 'A single find in a basket, for example a coin. Its number is the basket number, a dot, and a running number.', fields: [
     { key: 'basket', label: 'Basket', type: 'choice', options: (recs) => recs.filter((r) => r.form === 'basket' && r.answers.code).map((r) => r.answers.code + ' · ' + (r.answers.contents || []).join(', ')), must: true, kept: true },
@@ -83,12 +86,6 @@ FORMS.square = { id: 'square', version: 1, name: 'Square', about: 'A square of t
   { key: 'name', label: 'Name of the square (for example AI18)', type: 'line', must: true }, { key: 'size', label: 'Size (for example 4 x 4 m)', type: 'line' }, { key: 'text', label: 'Notes', type: 'text' } ],
   derive: (a) => { a.code = a.area && a.name ? 'Sq ' + a.name : null; return {}; }, title: (a) => 'Square ' + a.name + ' · Area ' + a.area };
 const FORM = FORMS.context; const FORM_GROUPS = [['Technical (the frame of the excavation)', ['area', 'square']], ['Archaeological', ['locus', 'feature', 'basket', 'object']], ['Other', ['log']]];
-// A form designed on the device: one line per field, "Label | type | options separated by commas".
-function customForm(c) {
-  const fields = c.lines.split('\n').map((l) => l.trim()).filter(Boolean).map((l, i) => { const [label, type, opts] = l.split('|').map((x) => x.trim()); const t = ['text', 'line', 'number', 'check', 'choice', 'multi', 'chips'].includes(type) ? type : 'line';
-    return { key: 'f' + i, label, type: t, options: (opts || '').split(',').map((x) => x.trim()).filter(Boolean) }; });
-  return { id: c.id, version: 1, name: c.name, about: 'A form designed on this device.', custom: true, fields, title: (a) => c.name + (a.f0 ? ' · ' + String(a.f0).slice(0, 40) : '') };
-}
 const formOf = (id) => FORMS[id] || FORM;
 const parsedRecs = async () => (await all('records')).map((r) => { const p = JSON.parse(r.payload); if (!p.answers) p.answers = {}; return p; });
 
@@ -163,7 +160,8 @@ function gpsShow() {
 let busy = false;
 function setBusy(on, text) { busy = on; $('busy').style.display = on ? 'block' : 'none'; if (text) $('busyT').textContent = text; }
 let curScr = 'home', signShow = async () => {}, signSel = {};
-const ROLES = ['Team leader', 'Area manager', 'Expert', 'Team member', 'Viewer'];
+const ROLES = ['Admin', 'Team leader', 'Area manager', 'Expert', 'Team member', 'Viewer'];
+const openDesign = () => { if (S.role !== 'Admin') return alert('Creating and changing forms is for the Admin. Touch your name at the top and sign in as Admin.'); DS = null; go('design'); };
 // The tools of the app and the roles each is meant for. Shown on the Tools screen; not enforced in the trial.
 const TOOLS = [
   ['New record', 'Area, Square, Locus, Feature, Basket, Object, Day log, designed forms', 'Team leader, Area manager; Expert and Team member: their own forms', () => go('pick')],
@@ -172,7 +170,9 @@ const TOOLS = [
   ['Import an orthophoto or map drawing', 'A picture with its world file, laid on the map', 'Team leader, Area manager', () => { go('home'); $('plFile').click(); }],
   ['My records', 'See, open and edit the records of this device, by kind', 'Everyone: their own records. Team leader: all records (not in the trial)', () => go('recs')],
   ['Associate records', 'Tie a record to several others, found with filters', 'Everyone who records', null],
-  ['Design a new form', 'A name and one line per field', 'Team leader, Expert', () => go('design')],
+  ['Create or change a form', 'The form builder: fields, lists, required fields; save as a spreadsheet, load from one', 'Admin', () => openDesign()],
+  ['Numbers of this tablet', 'Blocks of locus, feature and basket numbers taken from the cloud for an area', 'Admin, Team leader, Area manager', () => go('sync')],
+  ['People on this device', 'Add a person, change the person, remove a person', 'Admin', () => go('sign')],
   ['Sync', 'Upload records and reduced photos; upload full-size photos', 'Everyone', () => go('sync')],
   ['Request a fix', 'Ask the developer for a fix or a change', 'Everyone', () => go('fix')],
   ['Sign in, change person', 'Another person takes this device; roles and PIN', 'Everyone', () => go('sign')],
@@ -186,7 +186,7 @@ function show(name) {
   document.querySelectorAll('.scr').forEach((s) => s.classList.toggle('on', s.id === 's-' + name));
   document.querySelectorAll('nav div').forEach((n) => n.classList.toggle('on', n.dataset.go === name));
   $('back').style.visibility = name === 'home' || !S.user ? 'hidden' : 'visible'; document.querySelector('nav').style.display = S.user ? '' : 'none';
-  if (name === 'home') { refreshHome(); if (S.name) showMap(); } if (name === 'recs') showRecs(); if (name === 'sync') fullLine(); if (name === 'pick') buildPicker($('pickForms'), (id) => newRecord(null, id), true); if (name === 'fix') fixShow(); if (name === 'tools') toolsShow(); if (name === 'sign') signShow();
+  if (name === 'home') { refreshHome(); if (S.name) showMap(); } if (name === 'recs') showRecs(); if (name === 'sync') fullLine(); if (name === 'pick') buildPicker($('pickForms'), (id) => newRecord(null, id), true); if (name === 'fix') fixShow(); if (name === 'tools') toolsShow(); if (name === 'sign') signShow(); if (name === 'design') designShow(); if (name === 'sync') numbersShow();
   window.scrollTo(0, 0);
 }
 function go(name) {
@@ -229,6 +229,123 @@ async function refreshHome() {
 }
 
 // ---------- a record ----------
+// ---------- botany and soil (trial 14): initial forms, from the botanists' 2025 sheets and their method
+// (line-point intercept, Herrick et al. 2017); the soil form is a first proposal for the geologists to correct ----------
+const SPECIES = [['Leymus chinensis', 'Graminoid'], ['Cleistogenes squarrosa', 'Graminoid'], ['Stipa sp.', 'Graminoid'], ['Carex sp.', 'Graminoid'], ['Agropyron cristatum', 'Graminoid'], ['Achnatherum sp.', 'Graminoid'], ['Echinochloa crus-galli', 'Graminoid'], ['Juncus sp.', 'Graminoid'],
+  ['Convolvulus ammannii', 'Forb'], ['Convolvulus arvensis', 'Forb'], ['Sibbaldianthe bifurca', 'Forb'], ['Heteropappus sp.', 'Forb'], ['Oxytropis sp.', 'Forb'], ['Oxytropis glabra', 'Forb'], ['Potentilla sericea', 'Forb'], ['Potentilla tanacetifolia', 'Forb'], ['Potentilla acaulis', 'Forb'], ['Plantago depressa', 'Forb'], ['Plantago major', 'Forb'], ['Lespedeza sp.', 'Forb'], ['Geranium sibiricum', 'Forb'], ['Chenopodium acuminatum', 'Forb'], ['Chenopodium album', 'Forb'], ['Crepidiastrum tenuifolium', 'Forb'], ['Taraxacum officinale', 'Forb'], ['Halerpestes sarmentosa', 'Forb'], ['Iris sp.', 'Forb'], ['Mentha sp.', 'Forb'], ['Ranunculus propinquus', 'Forb'], ['Carum sp.', 'Forb'], ['Persicaria sp.', 'Forb'], ['Panzerina lanata', 'Forb'], ['Urtica cannabina', 'Forb'], ['Dracocephalum sp.', 'Forb'], ['Lagopsis supina', 'Forb'], ['Amaranthus sp.', 'Forb'], ['Lappula sp.', 'Forb'], ['Klasea sp.', 'Forb'], ['Cymbaria dahurica', 'Forb'],
+  ['Artemisia adamsii', 'Subshrub'], ['Neopallasia pectinata', 'Subshrub'], ['Artemisia frigida', 'Shrub'], ['Artemisia commutata', 'Shrub'], ['Caragana stenophylla', 'Shrub'], ['Caragana microphylla', 'Shrub']];
+const SPECIES_NAMES = SPECIES.map((s) => s[0]); const LIFE = Object.fromEntries(SPECIES);
+const GROUND = ['Nothing (dirt)', 'Litter', 'Dung', 'Gravel'];
+const ZONES = ['Interridge (IR, greener part)', 'Ridge (RD, grey part)', 'Not a field', 'Outside the canal', 'Outer slope of the bank', 'Top of the bank', 'Inner slope of the bank', 'Canal bed'];
+const SUBSITES = ['Ancient cropland', 'Diversion canal', 'Runoff canal', 'Irrigation canal', 'Reservoir', 'Comparison area'];
+const transectStats = (rs) => { const n = rs.length || 1; const plants = rs.filter((r) => r.h.some((x) => !GROUND.includes(x))).length; const bare = rs.filter((r) => r.h.length === 1 && r.h[0] === GROUND[0]).length; const sp = new Set(rs.flatMap((r) => r.h).filter((x) => !GROUND.includes(x)));
+  return rs.length + ' points · plant cover ' + Math.round(100 * plants / n) + '% · bare ground ' + Math.round(100 * bare / n) + '% · ' + sp.size + ' species'; };
+FORMS.transect = { id: 'transect', version: 1, name: 'Vegetation transect', about: 'Line-point intercept (Herrick et al. 2017): what is under the point at every step along a tape.', fields: [
+  { key: 'subsite', label: 'Kind of sub-site', type: 'choice', options: SUBSITES, must: true, kept: true }, { key: 'subsite_name', label: 'Name or number of the sub-site', type: 'line', kept: true },
+  { key: 'number', label: 'Transect number, given by the app', type: 'auto' },
+  { key: 'pattern', label: 'Pattern seen on the ground', type: 'chips', options: ['floral', 'edaphic (soil)', 'both'] },
+  { key: 'observer', label: 'Observer', type: 'line', kept: true }, { key: 'recorder', label: 'Recorder', type: 'line', kept: true },
+  { key: 'length', label: 'Length of the transect (m)', type: 'number' }, { key: 'step', label: 'Step between points (m); 0.2 unless changed', type: 'number', kept: true }, { key: 'azimuth', label: 'Direction of the line (degrees from north)', type: 'number' },
+  { key: 'readings', label: 'Readings along the tape', type: 'readings' }, { key: 'text', label: 'Notes', type: 'text' } ],
+  derive: (a, recs) => { if (!a.number) a.number = Math.max(0, ...recs.filter((r) => r.form === 'transect').map((r) => r.answers.number || 0)) + 1; a.code = 'T-' + a.number; return { number: a.code }; },
+  title: (a) => a.code + ' · ' + a.subsite + (a.subsite_name ? ' ' + a.subsite_name : '') + ' · ' + transectStats(a.readings || []) };
+FORMS.plantlist = { id: 'plantlist', version: 1, name: 'Plant list of a spot', about: 'The general vegetation survey of a site, or the plants of one spot, by how often they are met.', fields: [
+  { key: 'spot', label: 'Kind of spot', type: 'choice', options: ['General vegetation survey of the site', ...SUBSITES, 'Canal bank', 'Canal bed', 'Around a ruin', 'Marsh', 'Gate', 'Kiln', 'Garbage pit'], must: true }, { key: 'name', label: 'Name of the spot', type: 'line' },
+  { key: 'predominant', label: 'Predominant', type: 'multi', options: SPECIES_NAMES }, { key: 'several', label: 'Encountered several times', type: 'multi', options: SPECIES_NAMES }, { key: 'present', label: 'Present', type: 'multi', options: SPECIES_NAMES },
+  { key: 'others', label: 'Plants not in the list (one per line)', type: 'text' }, { key: 'community', label: 'Plant structure and community, in words', type: 'text' } ],
+  title: (a) => 'Plants · ' + a.spot + (a.name ? ' · ' + a.name : '') };
+FORMS.soil = { id: 'soil', version: 1, name: 'Soil sample', about: 'One sample taken by the geologists, with where and how it was taken. A first proposal, to be corrected by them.', fields: [
+  { key: 'number', label: 'Sample number, given by the app', type: 'auto' },
+  { key: 'place', label: 'Where it was taken', type: 'choice', options: ['Canal bed', 'Canal bank', 'Outside the canal', 'Field: ridge', 'Field: interridge', 'Outside the field (comparison)', 'Excavation section', 'Excavation floor or surface', 'Pit dug for the sample', 'Reservoir', 'Kiln', 'Other'], must: true },
+  { key: 'method', label: 'How it was taken', type: 'chips', options: ['Pit', 'Section (profile)', 'Auger or corer', 'Surface'] },
+  { key: 'kind', label: 'Kind of sample (several may be chosen)', type: 'multi', options: ['Bulk', 'Block (micromorphology)', 'Geochemistry', 'Grain size', 'Phytoliths', 'Pollen', 'Flotation', 'C14', 'OSL (dating by light)', 'Soil DNA'], must: true },
+  { key: 'depth_from', label: 'Depth from (cm below the surface)', type: 'number' }, { key: 'depth_to', label: 'Depth to (cm)', type: 'number' },
+  { key: 'horizon', label: 'Horizon or layer', type: 'chips', options: ['O', 'A', 'B', 'C', 'Buried soil', 'Fill', 'Plow layer', 'Not determined'] },
+  { key: 'color', label: 'Color (Munsell, for example 10YR 5/3)', type: 'line' },
+  { key: 'texture', label: 'Texture', type: 'choice', options: ['Sand', 'Loamy sand', 'Sandy loam', 'Loam', 'Silt loam', 'Silt', 'Clay loam', 'Silty clay', 'Clay', 'Gravelly'] },
+  { key: 'structure', label: 'Structure', type: 'choice', options: ['Single grain', 'Massive', 'Granular', 'Blocky', 'Platy', 'Prismatic', 'Laminated'] },
+  { key: 'carbonate', label: 'Reaction to acid (carbonates)', type: 'chips', options: ['none', 'weak', 'strong'] }, { key: 'moisture', label: 'Moisture', type: 'chips', options: ['dry', 'moist', 'wet'] },
+  { key: 'inclusions', label: 'Inclusions', type: 'multi', options: ['Charcoal', 'Roots', 'Shells', 'Gravel', 'Pottery', 'Bone', 'Ash', 'Salt or carbonate nodules'] },
+  { key: 'amount', label: 'Amount (grams or liters, with the unit)', type: 'line' }, { key: 'collector', label: 'Collected by', type: 'line', kept: true }, { key: 'text', label: 'Notes', type: 'text' } ],
+  derive: (a, recs) => { if (!a.number) a.number = Math.max(0, ...recs.filter((r) => r.form === 'soil').map((r) => r.answers.number || 0)) + 1; a.code = 'S27-' + String(a.number).padStart(3, '0'); return { number: a.code + '    bag label: ZBK / ' + a.code + (a.depth_from != null ? ' / ' + a.depth_from + '-' + (a.depth_to ?? '') + ' cm' : '') }; },
+  title: (a) => a.code + ' · ' + a.place + ' · ' + (a.kind || []).join(', ') };
+FORM_GROUPS.splice(2, 0, ['Botany', ['transect', 'plantlist']], ['Soil and geology', ['soil']]);
+// The fast entry of a transect: one touch records the point and moves on by one step.
+function readingsField(w, ans, key, after) {
+  if (!Array.isArray(ans[key])) ans[key] = []; const rs = ans[key]; let several = false, pending = []; let zone = rs.length ? rs[rs.length - 1].z : '';
+  const el = (tag, props) => Object.assign(document.createElement(tag), props || {}); const box = el('div'); w.appendChild(box);
+  const commit = (h) => { const step = Number(ans.step) || 0.2; rs.push({ p: Number(((rs.length + 1) * step).toFixed(2)), z: zone, h }); pending = []; after(); draw(); };
+  const hit = (name) => { if (several) { if (!pending.includes(name) && pending.length < 3) pending.push(name); draw(); } else commit([name]); };
+  const draw = () => { box.innerHTML = ''; const step = Number(ans.step) || 0.2;
+    box.appendChild(el('div', { className: 'auto big', textContent: 'Point ' + (rs.length + 1) + ' at ' + ((rs.length + 1) * step).toFixed(1) + ' m' + (pending.length ? ' · chosen: ' + pending.join(' + ') : '') }));
+    const zs = el('select'); zs.innerHTML = '<option value="">zone of the line here (stays until changed)</option>' + ZONES.map((z) => '<option>' + z + '</option>').join(''); zs.value = zone; zs.onchange = () => { zone = zs.value; }; box.appendChild(zs);
+    const g = el('div', { className: 'grid' }); for (const n of GROUND) { const b = el('button', { textContent: n }); b.onclick = () => hit(n); g.appendChild(b); } box.appendChild(g);
+    const freq = {}; for (const r of rs) for (const x of r.h) if (!GROUND.includes(x)) freq[x] = (freq[x] || 0) + 1;
+    const used = Object.keys(freq).sort((a, b) => freq[b] - freq[a]); const g2 = el('div', { className: 'grid' });
+    for (const n of used) { const b = el('button', { innerHTML: n + '<br><span class="sm">' + (LIFE[n] || 'unknown') + ' · ' + freq[n] + '</span>' }); b.style.borderColor = '#1e7a3c'; b.onclick = () => hit(n); g2.appendChild(b); } box.appendChild(g2);
+    const s = el('select'); s.innerHTML = '<option value="">another plant…</option>' + SPECIES_NAMES.filter((n) => !used.includes(n)).map((n) => '<option value="' + n + '">' + n + ' (' + LIFE[n] + ')</option>').join(''); s.onchange = () => { if (s.value) hit(s.value); }; box.appendChild(s);
+    const row = el('div', { className: 'grid g3' }); const u = el('button', { textContent: 'Unknown plant' }); u.onclick = () => { const n = Math.max(0, ...rs.flatMap((r) => r.h).concat(pending).filter((x) => /^U\d+$/.test(x)).map((x) => Number(x.slice(1)))) + 1; alert('This plant is U' + n + '. Take its photo with the Photo button below, with a note of the number.'); hit('U' + n); };
+    const m = el('button', { textContent: several ? 'Several plants: ON' : 'Several plants at this point' }); m.style.background = several ? '#cfe0ec' : '#fff'; m.onclick = () => { several = !several; pending = []; draw(); };
+    const nx = el('button', { textContent: 'Next point', className: 'sv' }); nx.style.display = several ? '' : 'none'; nx.onclick = () => { if (!pending.length) return alert('Choose what is at this point first.'); commit(pending); };
+    row.append(u, m, nx); box.appendChild(row);
+    box.appendChild(el('div', { className: 'sm', innerHTML: '<b>' + transectStats(rs) + '</b>' }));
+    for (const r of rs.slice(-5).reverse()) box.appendChild(el('div', { className: 'li sm', innerHTML: '<span>' + r.p.toFixed(1) + ' m · ' + r.h.join(' + ') + '</span><span>' + (r.z || '') + '</span>' }));
+    if (rs.length) { const un = el('button', { textContent: 'Undo the last point' }); un.onclick = () => { rs.pop(); after(); draw(); }; box.appendChild(un); } };
+  draw();
+}
+
+// ---------- number blocks (trial 14): each tablet takes blocks of numbers for an area from the cloud, so that two
+// tablets offline in one area never give the same number. With no numbers left the number is provisional. ----------
+const blockLeft = (recs, area, kind) => { const forms = kind === 'unit' ? ['locus', 'feature'] : ['basket']; const used = new Set(recs.filter((r) => forms.includes(r.form) && r.answers.area === area).map((r) => r.answers.number));
+  return (((S.blocks || {})[area] || {})[kind] || []).reduce((n, [f, t]) => { for (let i = f; i <= t; i++) if (!used.has(i)) n++; return n; }, 0); };
+async function takeNumbers(area) {
+  const j = await api('numbers', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ device: S.device, person: S.name, area, units: 20, baskets: 100 }) });
+  const b = S.blocks || {}; b[area] = b[area] || { unit: [], basket: [] }; for (const k of ['unit', 'basket']) if (j.blocks[k]) b[area][k].push(j.blocks[k]); S.blocks = b; await put('kv', b, 'blocks'); return j.blocks;
+}
+async function numbersShow() {
+  const recs = await parsedRecs(); const box = $('numList'); const areas = Object.keys(S.blocks || {}).sort(); box.innerHTML = areas.length ? '' : '<div class="sm warn">This tablet has taken no numbers yet. Touch the letter of your area below, with internet.</div>';
+  for (const a of areas) box.insertAdjacentHTML('beforeend', '<div class="li"><span><b>Area ' + a + '</b><br><span class="sm">blocks: ' + ['unit', 'basket'].map((k) => (S.blocks[a][k] || []).map((r) => r[0] + ' to ' + r[1]).join(', ')).join(' · baskets ') + '</span></span><span>' + blockLeft(recs, a, 'unit') + ' locus and feature numbers left<br>' + blockLeft(recs, a, 'basket') + ' basket numbers left</span></div>');
+  const row = $('numAreas'); row.innerHTML = ''; for (const a of AREAS) { const c = document.createElement('span'); c.className = 'chip'; c.textContent = 'Area ' + a; c.onclick = async () => { $('numMsg').textContent = 'Asking the cloud for numbers of area ' + a + '…'; try { const b = await takeNumbers(a); $('numMsg').textContent = 'Taken for area ' + a + ': loci and features ' + b.unit.join(' to ') + ', baskets ' + b.basket.join(' to ') + '.'; } catch (e) { $('numMsg').textContent = 'Not taken: ' + e.message + '.'; } numbersShow(); }; row.appendChild(c); }
+}
+
+// ---------- the form builder (trial 14): a form is a list of fields; it can be saved as a spreadsheet and loaded from one ----------
+const FIELD_TYPES = [['line', 'One line of text'], ['text', 'Several lines of text'], ['number', 'Number'], ['check', 'Yes or no'], ['choice', 'One of a list'], ['multi', 'Several of a list'], ['chips', 'One of a few (buttons)'], ['levels', 'Levels by compass position']];
+let DS = null;
+function customForm(c) {
+  const src = c.fields || c.lines.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const [label, type, opts] = l.split('|').map((x) => x.trim()); return { label, type, options: opts || '' }; });
+  const fields = src.map((f, i) => ({ key: 'f' + i, label: f.label, must: !!f.must, type: FIELD_TYPES.some((t) => t[0] === f.type) ? f.type : 'line', options: String(f.options || '').split(',').map((x) => x.trim()).filter(Boolean) }));
+  return { id: c.id, version: c.version || 1, name: c.name, about: c.about || 'A form designed on this device.', custom: true, group: c.group || 'Other', fields, title: (a) => c.name + (a.f0 ? ' · ' + String(a.f0).slice(0, 40) : '') };
+}
+async function designShow() {
+  if (!DS) DS = { id: null, name: '', group: 'Other', about: '', fields: [{ label: '', type: 'line', options: '', must: false }] };
+  $('dName').value = DS.name; $('dAbout').value = DS.about || ''; $('dGroup').innerHTML = FORM_GROUPS.map((g) => '<option>' + g[0].replace(/ \(.*/, '') + '</option>').join(''); $('dGroup').value = DS.group;
+  const box = $('dFields'); box.innerHTML = '';
+  DS.fields.forEach((f, i) => { const w = document.createElement('div'); w.className = 'dfield';
+    w.innerHTML = '<div class="grid"><input type="text" placeholder="Name of the field" data-k="label"><select data-k="type">' + FIELD_TYPES.map((t) => '<option value="' + t[0] + '">' + t[1] + '</option>').join('') + '</select></div><input type="text" placeholder="The list, separated by commas: brown, grey, black" data-k="options"><div class="tb"><label style="margin:0"><input type="checkbox" data-k="must" style="width:22px;height:22px"> must be filled</label><button data-a="up">↑</button><button data-a="down">↓</button><button data-a="del">Remove</button></div>';
+    w.querySelectorAll('[data-k]').forEach((e) => { const k = e.dataset.k; if (k === 'must') e.checked = !!f.must; else e.value = f[k] || ''; e.oninput = e.onchange = () => { f[k] = k === 'must' ? e.checked : e.value; if (k === 'type') designShow(); }; });
+    w.querySelector('[data-k=options]').style.display = ['choice', 'multi', 'chips'].includes(f.type) ? '' : 'none';
+    w.querySelector('[data-a=up]').onclick = () => { if (i) { DS.fields.splice(i - 1, 0, DS.fields.splice(i, 1)[0]); designShow(); } }; w.querySelector('[data-a=down]').onclick = () => { if (i < DS.fields.length - 1) { DS.fields.splice(i + 1, 0, DS.fields.splice(i, 1)[0]); designShow(); } };
+    w.querySelector('[data-a=del]').onclick = () => { DS.fields.splice(i, 1); designShow(); }; box.appendChild(w); });
+  const list = (await get('kv', 'custom_forms')) || []; const lb = $('dList'); lb.innerHTML = list.length ? '' : '<div class="sm">No designed forms yet.</div>';
+  for (const c of list) { const li = document.createElement('div'); li.className = 'li'; li.innerHTML = '<span><b>' + c.name + '</b><br><span class="sm">' + (c.group || 'Other') + ' · ' + (c.fields ? c.fields.length : c.lines.split('\n').length) + ' fields · version ' + (c.version || 1) + '</span></span>'; const act = document.createElement('span');
+    for (const [t, fn] of [['Edit', () => { const f = customForm(c); DS = { id: c.id, name: c.name, group: c.group || 'Other', about: c.about || '', version: c.version || 1, fields: f.fields.map((x) => ({ label: x.label, type: x.type, options: x.options.join(', '), must: x.must })) }; designShow(); window.scrollTo(0, 0); }],
+      ['Spreadsheet', () => { const f = customForm(c); const q = (v) => '"' + String(v).replace(/"/g, '""') + '"'; const csv = 'form,' + q(c.name) + '\ngroup,' + q(c.group || 'Other') + '\nlabel,type,options,required\n' + f.fields.map((x) => [q(x.label), x.type, q(x.options.join(', ')), x.must ? 'yes' : ''].join(',')).join('\n'); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv' })); a.download = c.name.replace(/\W+/g, '_') + '_form.csv'; a.click(); }],
+      ['Delete', async () => { if (!confirm('Delete the form "' + c.name + '"? Records made with it stay.')) return; await put('kv', list.filter((x) => x.id !== c.id), 'custom_forms'); delete FORMS[c.id]; designShow(); }]]) { const b = document.createElement('span'); b.className = 'chip'; b.textContent = t; b.onclick = fn; act.appendChild(b); }
+    li.appendChild(act); lb.appendChild(li); }
+}
+async function saveDesign() {
+  DS.name = $('dName').value.trim(); DS.about = $('dAbout').value.trim(); DS.group = $('dGroup').value; const fields = DS.fields.filter((f) => f.label && f.label.trim());
+  if (!DS.name || !fields.length) return alert('Give the form a name and at least one field with a name.');
+  const list = (await get('kv', 'custom_forms')) || []; const old = list.find((x) => x.id === DS.id); const c = { id: DS.id || 'c_' + uuid().slice(0, 8), name: DS.name, group: DS.group, about: DS.about, version: old ? (old.version || 1) + 1 : 1, fields };
+  await put('kv', [...list.filter((x) => x.id !== c.id), c], 'custom_forms'); FORMS[c.id] = customForm(c); DS = null; alert('The form "' + c.name + '" is saved (version ' + c.version + '). It is in the list of New record, under ' + c.group + '.'); designShow();
+}
+// A form from a spreadsheet saved as CSV: rows "form,<name>", "group,<group>", then the header label,type,options,required and one row per field.
+async function designLoadCsv(file) {
+  const rows = (await file.text()).replace(/^\ufeff/, '').split(/\r?\n/).filter((l) => l.trim()).map((l) => { const out = []; let cur = '', q = false; for (let i = 0; i < l.length; i++) { const ch = l[i]; if (q) { if (ch === '"' && l[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') q = false; else cur += ch; } else if (ch === '"') q = true; else if (ch === ',' || ch === ';' || ch === '\t') { out.push(cur); cur = ''; } else cur += ch; } out.push(cur); return out.map((x) => x.trim()); });
+  const meta = {}; const fields = []; for (const r of rows) { const k = r[0].toLowerCase(); if (k === 'form' || k === 'group') meta[k] = r[1]; else if (k === 'label') continue; else if (r[0]) fields.push({ label: r[0], type: (r[1] || 'line').toLowerCase(), options: r[2] || '', must: /^(yes|y|true|1|x)$/i.test(r[3] || '') }); }
+  if (!fields.length) return alert('No fields were found in the file.'); DS = { id: null, name: meta.form || file.name.replace(/\.\w+$/, ''), group: meta.group || 'Other', about: '', fields }; designShow();
+}
+
 // ---------- a record: opened new, resumed from the automatic draft, or opened again to edit ----------
 const saveDraft = () => (S.draft ? put('kv', S.draft, 'draft') : null);
 const dropDraft = () => tx('kv', 'readwrite', (o) => o.delete('draft'));
@@ -283,6 +400,7 @@ async function openForm() {
       for (const pos of LEVEL_POS) { const c = el('div'); c.appendChild(el('span', { className: 'sm', textContent: pos })); const e = el('input', { type: 'number', inputMode: 'decimal', step: 'any', value: ans[f.key][pos] == null ? '' : ans[f.key][pos] });
         e.oninput = () => { if (e.value === '') delete ans[f.key][pos]; else ans[f.key][pos] = Number(e.value); saveDraft(); }; c.appendChild(e); g.appendChild(c); }
       w.appendChild(g);
+    } else if (f.type === 'readings') { readingsField(w, ans, f.key, () => { head(); saveDraft(); });
     } else if (f.type === 'relations') {
       if (!Array.isArray(ans[f.key])) ans[f.key] = []; const list = el('div'); const others = strat(recs, ans.area).map((r) => r.answers.code);
       const draw = () => { list.innerHTML = '';
@@ -325,7 +443,7 @@ async function saveRecord() {
   if (d.planRef) { const items = (await get('kv', d.planRef.key)) || []; const it = items.find((i) => i.id === d.planRef.item); if (it) { it.code = d.answers.code || F.name; it.rec = d.id; await put('kv', items, d.planRef.key); if (PL.key === d.planRef.key) PL.items = items; } }
   S.draft = null; await dropDraft(); go('home');
 }
-const REC_GROUPS = [['all', 'All'], ['area', 'Areas'], ['square', 'Squares'], ['locus', 'Loci'], ['feature', 'Features'], ['basket', 'Baskets'], ['object', 'Objects'], ['plan', 'Plans'], ['log', 'Logs'], ['other', 'Other']];
+const REC_GROUPS = [['all', 'All'], ['area', 'Areas'], ['square', 'Squares'], ['locus', 'Loci'], ['feature', 'Features'], ['basket', 'Baskets'], ['object', 'Objects'], ['transect', 'Transects'], ['plantlist', 'Plant lists'], ['soil', 'Soil samples'], ['plan', 'Plans'], ['log', 'Logs'], ['other', 'Other']];
 let recGroup = 'all';
 async function showRecs() {
   const rows = (await all('records')).sort((a, b) => (a.at < b.at ? 1 : -1)); for (const r of rows) if (!r.form) r.form = 'context';
@@ -349,11 +467,11 @@ async function linkExisting() {
   if (planRef) { const items = (await get('kv', planRef.key)) || []; const it = items.find((i) => i.id === planRef.item); if (it) { it.code = p.answers.code; it.rec = id; await put('kv', items, planRef.key); } } go('home');
 }
 function buildPicker(box, pick, withExtras) {
-  box.innerHTML = ''; const groups = [...FORM_GROUPS.map(([n, ids]) => [n, [...ids]])]; groups[2][1].push(...Object.keys(FORMS).filter((k) => FORMS[k].custom));
+  box.innerHTML = ''; const groups = [...FORM_GROUPS.map(([n, ids]) => [n, [...ids]])]; for (const k of Object.keys(FORMS).filter((x) => FORMS[x].custom)) (groups.find((g) => g[0].replace(/ \(.*/, '') === FORMS[k].group) || groups[groups.length - 1])[1].push(k);
   for (const [name, ids] of groups) { box.insertAdjacentHTML('beforeend', '<h4>' + name + '</h4>');
     for (const id of ids) { const b = document.createElement('button'); b.className = 'p'; b.dataset.form = id; b.innerHTML = FORMS[id].name + '<br><span style="font-size:13px;font-weight:normal">' + (FORMS[id].about || '') + '</span>'; b.onclick = () => pick(id); box.appendChild(b); } }
   const t = document.createElement('button'); t.dataset.form = 'context'; t.textContent = FORMS.context.name; t.onclick = () => pick('context'); box.appendChild(t);
-  if (withExtras) { const p = document.createElement('button'); p.dataset.form = 'plan'; p.textContent = 'Daily top plan: draw on the map'; p.onclick = () => plOpen(); const n = document.createElement('button'); n.id = 'designBtn'; n.textContent = 'Design a new form'; n.onclick = () => go('design'); box.append(p, n); }
+  if (withExtras) { const p = document.createElement('button'); p.dataset.form = 'plan'; p.textContent = 'Daily top plan: draw on the map'; p.onclick = () => plOpen(); const n = document.createElement('button'); n.id = 'designBtn'; n.textContent = 'Design a new form'; n.onclick = () => openDesign(); box.append(p, n); }
 }
 // ---------- "Associated with": any record can be tied to several others, found through filters ----------
 let assocF = { form: 'all', area: 'all' };
@@ -387,12 +505,6 @@ async function fixSend() {
   await put('kv', list, 'fix_requests'); $('fixMsg').textContent = list.some((x) => !x.sent) ? 'No connection now. The request is kept on this device; press the button again when there is internet.' : n ? 'Sent. The developer reads it, says whether it is simple, and the owner approves before any change.' : ''; fixShow();
 }
 async function loadCustomForms() { for (const c of (await get('kv', 'custom_forms')) || []) FORMS[c.id] = customForm(c); }
-async function saveDesign() {
-  const name = $('dName').value.trim(), lines = $('dLines').value.trim(); if (!name || !lines) return alert('Give the form a name and at least one field.');
-  const list = (await get('kv', 'custom_forms')) || []; const c = { id: 'c_' + uuid().slice(0, 8), name, lines }; list.push(c); await put('kv', list, 'custom_forms'); FORMS[c.id] = customForm(c);
-  $('dName').value = $('dLines').value = ''; go('pick');
-}
-
 // ---------- camera inside the app, so that there is always a way back without a photo ----------
 let camStream = null;
 async function camOpen() {
@@ -538,7 +650,10 @@ async function orthoImport(files) {
   const list = (await get('kv', 'orthos')) || []; list.push(o); await put('kv', list, 'orthos'); await orthoShow(o); PL.show.ortho = true; plTools(); plRender(); map.fitBounds(bounds);
   $('plMsg').textContent = 'Picture "' + img.name + '" is on the map (' + o.placed + '). It stays on this device.';
 }
-async function orthoShow(o) { o.bmp = await createImageBitmap(o.blob); o.overlay = L.imageOverlay(URL.createObjectURL(o.blob), o.bounds, { pane: 'ortho', interactive: false }); PL.orthos.push(o); }
+async function orthoList() { const box = $('orthoList'); box.innerHTML = PL.orthos.length ? '' : '<div class="sm">No orthophoto or map drawing imported yet. Use "Import picture…" above the map.</div>';
+  for (const o of PL.orthos) { const li = document.createElement('div'); li.className = 'li'; li.innerHTML = '<span><b>' + o.name + '</b><br><span class="sm">placed ' + o.placed + ' · ' + mb(o.blob.size) + '</span></span>'; const a = document.createElement('span');
+    for (const [t, fn] of [['Show', () => { PL.show.ortho = true; plTools(); plRender(); map.fitBounds(o.bounds); }], ['Remove', async () => { if (!confirm('Remove "' + o.name + '" from this device?')) return; map.removeLayer(o.overlay); PL.orthos = PL.orthos.filter((x) => x !== o); await put('kv', ((await get('kv', 'orthos')) || []).filter((x) => x.id !== o.id), 'orthos'); orthoList(); }]]) { const c = document.createElement('span'); c.className = 'chip'; c.textContent = t; c.onclick = fn; a.appendChild(c); } li.appendChild(a); box.appendChild(li); } }
+async function orthoShow(o) { o.bmp = await createImageBitmap(o.blob); o.overlay = L.imageOverlay(URL.createObjectURL(o.blob), o.bounds, { pane: 'ortho', interactive: false }); PL.orthos.push(o); orthoList(); }
 // A picture of the present map view with the drawing over it (the tiles of the test layers are left out).
 async function plPicture() {
   const sz = map.getSize(), k = 2, c = document.createElement('canvas'); c.width = sz.x * k; c.height = (sz.y + 60) * k; const g = c.getContext('2d'); g.setTransform(k, 0, 0, k, 0, 0); g.fillStyle = '#fff'; g.fillRect(0, 0, sz.x, sz.y + 60); g.translate(0, 60);
@@ -669,12 +784,13 @@ async function sync() {
     for (const r of recs) { const ok = cr.get(r.id) === r.sha; if (!ok) lostR++; if (r.synced !== ok) { r.synced = ok; await put('records', r); } }
     for (const p of phos) { const ok = cp.get(p.id) === p.sha_small; if (!ok) lostP++; if (p.synced !== ok) { p.synced = ok; await put('photos', p); } }
     const secs = Math.round((Date.now() - t0) / 1000);
+    try { const pr = await parsedRecs(); for (const a of Object.keys(S.blocks || {})) if (blockLeft(pr, a, 'unit') < 8 || blockLeft(pr, a, 'basket') < 30) await takeNumbers(a); } catch (e) { /* numbers can be taken at the next sync */ }
     const res = { at: new Date().toISOString(), records: recs.length, photos: phos.length, sent_records: todoR.length, sent_photos: todoP.length, sent_bytes: sentBytes, seconds: secs, missing_records: lostR, missing_photos: lostP };
     await put('kv', res, 'last_sync');
     msg.innerHTML = lostR + lostP === 0 ? '<span class="ok">UPLOAD COMPLETE. Nothing lost.</span> All ' + recs.length + ' records and ' + phos.length + ' reduced photos are in the cloud, each checked by its checksum. Sent now: ' + todoR.length + ' records, ' + todoP.length + ' photos (' + mb(sentBytes) + ') in ' + secs + ' s.'
       : '<span class="warn">Not complete:</span> ' + lostR + ' records and ' + lostP + ' photos are not confirmed. Press Sync now again.';
   } catch (e) { msg.innerHTML = '<span class="warn">Stopped: ' + e.message + '.</span> Nothing is lost on the device. Press Sync now to continue where it stopped.'; }
-  finally { btn.disabled = false; $('syncFull').disabled = false; setBusy(false); if (lock) lock.release().catch(() => {}); refreshHome(); fullLine(); }
+  finally { btn.disabled = false; $('syncFull').disabled = false; setBusy(false); if (lock) lock.release().catch(() => {}); refreshHome(); fullLine(); numbersShow(); }
 }
 // Full-size photos go up only by their own button, when the user judges the signal good (owner, 2026-12-15).
 async function fullLine() {
@@ -796,6 +912,7 @@ async function wipe() {
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   S.device = await get('kv', 'device'); if (!S.device) { S.device = uuid(); await put('kv', S.device, 'device'); }
+  S.blocks = (await get('kv', 'blocks')) || {};
   S.user = await get('kv', 'user') || null; S.name = S.user ? S.user.name : ''; S.role = S.user ? S.user.role : '';
   if (!(await get('kv', 'battery_start'))) try { const b = await navigator.getBattery(); await put('kv', { level: Math.round(b.level * 100), at: new Date().toISOString() }, 'battery_start'); } catch (e) { /* not offered */ }
   plInit(); plTools();
@@ -804,7 +921,7 @@ async function wipe() {
   // of the real system; in the trial nothing is refused, the Tools list only shows who each tool is meant for.
   const signIn = async (u) => { if (u.pin && prompt('PIN of ' + u.name) !== u.pin) return alert('The PIN is not right.'); S.user = u; S.name = u.name; S.role = u.role; await put('kv', u, 'user'); await put('kv', u.name, 'name'); ready(); };
   signShow = async () => { const users = (await get('kv', 'users')) || []; const box = $('signUsers'); box.innerHTML = users.length ? '<h4>People on this device</h4>' : '';
-    for (const u of users) { const b = document.createElement('button'); b.textContent = u.name + ' · ' + u.role + (u.area ? ' · Area ' + u.area : '') + (u.pin ? ' · PIN' : ''); b.onclick = () => signIn(u); box.appendChild(b); }
+    for (const u of users) { const b = document.createElement('button'); b.textContent = u.name + ' · ' + u.role + (u.area ? ' · Area ' + u.area : '') + (u.pin ? ' · PIN' : ''); b.onclick = () => signIn(u); box.appendChild(b); if (S.role === 'Admin' && u.name !== S.name) { const x = document.createElement('span'); x.className = 'chip'; x.textContent = 'remove ' + u.name; x.onclick = async () => { if (confirm('Remove ' + u.name + ' from this device? Records stay.')) { await put('kv', users.filter((y) => y.name !== u.name), 'users'); signShow(); } }; box.appendChild(x); } }
     const legacy = await get('kv', 'name'); if (legacy && !$('name').value) $('name').value = legacy;
     for (const [id, opts, key] of [['signRoles', ROLES, 'role'], ['signAreas', ['-', ...AREAS], 'area']]) { const c0 = $(id); c0.innerHTML = ''; for (const o of opts) { const c = document.createElement('span'); c.className = 'chip'; c.textContent = o; c.onclick = () => { signSel[key] = o; c0.querySelectorAll('.chip').forEach((x) => x.classList.toggle('on', x === c)); }; c0.appendChild(c); } } };
   $('saveName').onclick = async () => { const n = $('name').value.trim(); if (!n || !signSel.role) return alert('Give your name and choose your role.'); const u = { name: n, role: signSel.role, area: signSel.area && signSel.area !== '-' ? signSel.area : '', pin: $('pin').value.trim() };
@@ -826,7 +943,7 @@ async function wipe() {
   $('recPoint').onclick = () => { if (!S.pos) return alert('No position yet. The GPS is still searching.'); S.draft.geometry = { type: 'point', points: [[S.pos.lat, S.pos.lon]], acc_m: S.pos.acc }; saveDraft(); openForm(); };
   $('recShape').onclick = () => { if (S.draft.answers.area) PL.area = S.draft.answers.area; plOpen(true); };
   $('assocAdd').onclick = assocOpen; $('assocDone').onclick = () => history.back(); $('assocQ').oninput = assocList; $('fixSend').onclick = fixSend;
-  $('whatLink').onclick = linkExisting; $('whatNone').onclick = () => go('home'); $('dSave').onclick = saveDesign;
+  $('whatLink').onclick = linkExisting; $('whatNone').onclick = () => go('home'); $('dSave').onclick = saveDesign; $('dName').oninput = () => { DS.name = $('dName').value; }; $('dAbout').oninput = () => { DS.about = $('dAbout').value; }; $('dGroup').onchange = () => { DS.group = $('dGroup').value; }; $('dAdd').onclick = () => { DS.name = $('dName').value; DS.about = $('dAbout').value; DS.group = $('dGroup').value; DS.fields.push({ label: '', type: 'line', options: '', must: false }); designShow(); }; $('dCsv').onclick = () => $('dFile').click(); $('dFile').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) designLoadCsv(f); };
   $('gPoint').onclick = () => geomButton('point'); $('gLine').onclick = () => geomButton('line'); $('gArea').onclick = () => geomButton('area');
   $('syncNow').onclick = sync; $('syncFull').onclick = syncFull; $('mk50').onclick = bulkRecords; $('mk20').onclick = bulkPhotos; $('mkReport').onclick = report; $('wipe').onclick = wipe; $('bgUp').onclick = bgUpload;
   document.querySelectorAll('[data-tiles]').forEach((b) => { b.onclick = () => loadTiles(Number(b.dataset.tiles)); });

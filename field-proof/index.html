@@ -29,12 +29,13 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
 .tb{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0;align-items:center}.tb button{width:auto;margin:0}.sv{background:#b5532a;color:#fff;border-color:#b5532a}
 .cb{width:38px!important;height:38px;padding:0;border-radius:19px}details{margin:8px 0;border:1px solid #d6dde3;border-radius:8px;padding:6px 10px;background:#fff}summary{font-weight:bold;padding:6px 0}
 .th{position:relative;display:inline-block}.th b{position:absolute;right:0;top:0;background:#b5532a;color:#fff;border-radius:12px;width:24px;height:24px;text-align:center;line-height:24px}
+.dfield{border:1px solid #d6dde3;border-radius:8px;padding:8px;margin:8px 0;background:#fff}.dfield input[type=text]{margin-top:6px}
 .ml{white-space:nowrap;font:13px Arial;text-shadow:0 0 3px #fff,0 0 3px #fff;width:auto!important;height:auto!important}
 .tl{position:absolute;left:3px;top:2px;font-size:9px;color:#000a}
 </style></head><body>
 <div id="busy" style="display:none;position:fixed;top:0;left:0;right:0;z-index:3000;background:#b5532a;color:#fff;padding:16px 14px;font-weight:bold;font-size:18px;text-align:center;line-height:1.35"><span id="busyT"></span></div>
 <div id="top"><span><span id="back" style="visibility:hidden;border:1.5px solid #fff;border-radius:8px;padding:3px 10px;margin-right:10px">‹ Back</span>ZBK FieldBook · trial</span><span id="who"></span></div>
-<div id="st"><span id="stNet">trial-13</span><span id="stGps">GPS: searching</span><span id="stClock"></span></div>
+<div id="st"><span id="stNet">trial-14</span><span id="stGps">GPS: searching</span><span id="stClock"></span></div>
 <main>
 <section class="scr" id="s-sign">
   <h4>Sign in</h4>
@@ -72,6 +73,7 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
   <details><summary>Map layers</summary>
   <div class="grid"><div><label>Base</label><select id="baseSel"></select></div><div><label>Over it</label><select id="overSel"></select></div></div>
   <label>Upper layer shows through at <span id="opV">50</span>% (slide to fade it)</label><input type="range" id="op" min="0" max="100" value="50" style="width:100%">
+  <h4>Orthophotos and map drawings on this device</h4><div id="orthoList"></div>
   <label>Imported orthophoto shows at (slide to fade it)</label><input type="range" id="orthoOp" min="0" max="100" value="90" style="width:100%">
   </details>
   <details><summary>On this device</summary>
@@ -94,12 +96,15 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
   <button id="whatNone">Only a shape, no record now</button>
 </section>
 <section class="scr" id="s-design">
-  <h4>Design a new form</h4>
-  <label>Name of the form</label><input type="text" id="dName" placeholder="for example: Soil sample">
-  <label>Fields, one per line: Label | type | options</label>
-  <textarea id="dLines" rows="9" placeholder="Depth (cm) | number&#10;Color | choice | brown, grey, black&#10;Found | multi | roots, charcoal, shells&#10;Notes | text"></textarea>
-  <div class="sm">Types: line (one line of text), text (several lines), number, check (yes or no), choice (one of the options), multi (several of the options). Every designed form also gets the field "Belongs to", to tie it to an area, locus, feature or basket.</div>
+  <h4>Create or change a form (Admin)</h4>
+  <div class="sm">The method: 1. Name the form and choose its group. 2. Add its fields one by one: a name, a kind, and for a list its options. 3. Mark what must be filled. 4. Save: the form appears under New record on this device. 5. "Spreadsheet" saves the form as a file that opens in Excel; an expert can change it there, and "Load from a spreadsheet" brings it back. Every form also gets photos, sketch, place, shape and "Associated with" by itself.</div>
+  <label>Name of the form *</label><input type="text" id="dName" placeholder="for example: Flotation sample">
+  <div class="grid"><div><label>Group</label><select id="dGroup"></select></div><div><label>One line that describes it</label><input type="text" id="dAbout"></div></div>
+  <h4>Fields</h4><div id="dFields"></div>
+  <div class="grid"><button id="dAdd">+ Add a field</button><button id="dCsv">Load from a spreadsheet (CSV)</button></div>
+  <input type="file" id="dFile" accept=".csv,text/csv,text/plain" style="display:none">
   <button class="p" id="dSave">Save the form</button>
+  <h4>Designed forms on this device</h4><div id="dList"></div>
 </section>
 <section class="scr" id="s-rec">
   <div id="recTitle"></div>
@@ -146,6 +151,9 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
   <div class="sm" id="pRecT">Records</div><div class="pg"><i id="pRec"></i></div>
   <div class="sm" id="pPhoT">Reduced photos and sketches</div><div class="pg"><i id="pPho"></i></div>
   <h4>Check</h4><div class="sm" id="syncMsg">Not synced yet.</div>
+  <h4>Numbers of this tablet</h4>
+  <div class="sm">Locus, feature and basket numbers come from blocks that this tablet takes from the cloud, so two tablets never give the same number. Take a block for your area before the first field day; Sync now takes more when few are left.</div>
+  <div id="numList"></div><label>Take numbers for</label><div id="numAreas"></div><div class="sm warn" id="numMsg"></div>
   <h4>Full-size photos</h4>
   <div class="sm">They are large. Upload them only on a good signal, or at home. This is a separate button; Sync now never sends them.</div>
   <button id="syncFull">Upload full-size photos</button>
