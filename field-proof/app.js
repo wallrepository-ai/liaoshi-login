@@ -5,7 +5,7 @@
 // Owner's rule (2026-12-15): the app never tests whether there is a network. It touches the network only when the
 // user presses Sync now or sends the report.
 'use strict';
-const APP_VERSION = 'trial-15';
+const APP_VERSION = 'trial-16';
 const API = 'https://mzjfnyjparfdeiohlxoa.supabase.co/functions/v1/zad-proof';
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -168,6 +168,7 @@ const TOOLS = [
   ['Map and drawing', 'The map with its layers; the daily top plan drawn on it; shapes that open their form', 'Team leader, Area manager', () => go('home')],
   ['Walk a point, line or area', 'Geometry taken by walking with the GPS', 'Everyone who records', () => go('home')],
   ['Import an orthophoto or map drawing', 'A picture with its world file, laid on the map', 'Team leader, Area manager', () => { go('home'); $('plFile').click(); }],
+  ['Harris matrix', 'The stratigraphic sequence of an area, drawn from the relations of its loci and features; contradictions are named', 'Team leader, Area manager', () => go('matrix')],
   ['My records', 'See, open and edit the records of this device, by kind', 'Everyone: their own records. Team leader: all records (not in the trial)', () => go('recs')],
   ['Associate records', 'Tie a record to several others, found with filters', 'Everyone who records', null],
   ['Create or change a form', 'The form builder: fields, lists, required fields; save as a spreadsheet, load from one', 'Admin', () => openDesign()],
@@ -186,7 +187,7 @@ function show(name) {
   document.querySelectorAll('.scr').forEach((s) => s.classList.toggle('on', s.id === 's-' + name));
   document.querySelectorAll('nav div').forEach((n) => n.classList.toggle('on', n.dataset.go === name));
   $('back').style.visibility = name === 'home' || !S.user ? 'hidden' : 'visible'; document.querySelector('nav').style.display = S.user ? '' : 'none';
-  if (name === 'home') { refreshHome(); if (S.name) showMap(); } if (name === 'recs') showRecs(); if (name === 'sync') fullLine(); if (name === 'pick') buildPicker($('pickForms'), (id) => newRecord(null, id), true); if (name === 'fix') fixShow(); if (name === 'tools') toolsShow(); if (name === 'sign') signShow(); if (name === 'design') designShow(); if (name === 'sync') numbersShow();
+  if (name === 'home') { refreshHome(); if (S.name) showMap(); } if (name === 'recs') showRecs(); if (name === 'sync') fullLine(); if (name === 'pick') buildPicker($('pickForms'), (id) => newRecord(null, id), true); if (name === 'fix') fixShow(); if (name === 'matrix') matrixShow(); if (name === 'tools') toolsShow(); if (name === 'sign') signShow(); if (name === 'design') designShow(); if (name === 'sync') numbersShow();
   window.scrollTo(0, 0);
 }
 function go(name) {
@@ -437,6 +438,7 @@ async function storeRecord(p, title) { const payload = JSON.stringify(p); await 
 async function saveRecord() {
   const d = S.draft, F = formOf(d.form);
   for (const f of F.fields) { const v = d.answers[f.key]; if (f.must && (!f.showIf || f.showIf(d.answers)) && (v == null || v === '' || (Array.isArray(v) && !v.length))) { alert('Please fill: ' + f.label); return; } }
+  const loops = matrixCheck(await parsedRecs(), d); if (loops.length && !confirm('These stratigraphic relations contradict each other:\n\n' + loops.map((c) => c.join('\n')).join('\n\n') + '\n\nSave anyway? (OK saves; Cancel lets you correct the relations.)')) return;
   const p = { id: d.id, form: d.form, form_version: d.form_version, answers: d.answers, photos: d.photos, geometry: d.geometry, auto: d.auto, assoc: d.assoc && d.assoc.length ? d.assoc : undefined, planRef: d.planRef || undefined, edited_at: d.editing ? new Date().toISOString() : undefined };
   await storeRecord(p, F.title(d.answers, d));
   if (!d.editing) { const kept = {}; for (const f of F.fields) if (f.kept) kept[f.key] = d.answers[f.key]; await put('kv', kept, 'kept_' + F.id); if (d.answers.area) await put('kv', { area: d.answers.area }, 'kept_shared'); }
@@ -683,6 +685,71 @@ function plTools() {
   document.querySelectorAll('[data-layer]').forEach((s) => s.classList.toggle('on', !!PL.show[s.dataset.layer]));
   $('plClose').style.display = PL.tool === 'poly' ? '' : 'none'; $('map').style.cursor = PL.tool === 'move' ? '' : 'crosshair';
 }
+
+// ---------- Harris matrix (trial 16): drawn from the stratigraphic relations written on loci and features.
+// Later units stand above earlier ones. "Is the same as" joins units into one box; "is contemporary with" and
+// "bonds with" put them on one level; a circle of relations is a contradiction and is named, never repaired silently;
+// a relation that already follows from others is left out of the drawing. ----------
+const MX_LATER = ['is above', 'cuts', 'fills', 'abuts', 'seals'], MX_EARLIER = ['is below', 'is cut by', 'is filled by', 'is abutted by', 'is sealed by'], MX_LEVEL = ['is contemporary with', 'bonds with'];
+function matrixBuild(recs, area) {
+  const info = new Map(); for (const r of strat(recs, area)) info.set(r.answers.code, { code: r.answers.code, id: r.id, what: r.answers.definition || r.answers.type || '', phase: r.answers.phase || '', q: !!r.answers.uncertain });
+  const rels = []; for (const r of strat(recs, area)) for (const x of r.answers.relations || []) { if (!info.has(x.to)) info.set(x.to, { code: x.to, ghost: true, what: 'not on this tablet', phase: '' }); rels.push({ a: r.answers.code, rel: x.rel, b: x.to }); }
+  const par = new Map([...info.keys()].map((k) => [k, k])); const find = (k) => { while (par.get(k) !== k) k = par.get(k); return k; };
+  for (const x of rels) if (x.rel === 'is the same as') par.set(find(x.a), find(x.b));
+  const adj = new Map(), why = new Map(), level = [], cycles = []; for (const k of info.keys()) if (find(k) === k) adj.set(k, new Set());
+  for (const x of rels) { const a = find(x.a), b = find(x.b), say = x.a + ' ' + x.rel + ' ' + x.b;
+    if (MX_LEVEL.includes(x.rel)) { if (a !== b) level.push([a, b, say]); continue; } if (x.rel === 'is the same as') continue;
+    const [u, v] = MX_LATER.includes(x.rel) ? [a, b] : [b, a]; if (u === v) { cycles.push([say + ', although the two were recorded as the same']); continue; }
+    adj.get(u).add(v); const key = u + '>' + v; if (!why.has(key)) why.set(key, say); }
+  // contradictions: a circle in the "later than" relations; each circle found is cut at its last relation and reported
+  const color = new Map(); const path = [];
+  const dfs = (u) => { color.set(u, 1); path.push(u); for (const v of [...adj.get(u)]) { if (color.get(v) === 1) { const loop = path.slice(path.indexOf(v)).concat(v); cycles.push(loop.slice(0, -1).map((n, i) => why.get(n + '>' + loop[i + 1]))); adj.get(u).delete(v); } else if (!color.get(v)) dfs(v); } path.pop(); color.set(u, 2); };
+  for (const k of adj.keys()) if (!color.get(k)) dfs(k);
+  for (const [a, b, say] of level) { const reach = (s, t, seen = new Set()) => s === t || [...adj.get(s)].some((n) => !seen.has(n) && (seen.add(n), reach(n, t, seen))); if (reach(a, b) || reach(b, a)) cycles.push([say + ', although one is recorded as later than the other']); }
+  // levels: the longest way down from the top; contemporary units are brought to the same level
+  const indeg = new Map([...adj.keys()].map((k) => [k, 0])); for (const s of adj.values()) for (const v of s) indeg.set(v, indeg.get(v) + 1);
+  const order = [], q = [...adj.keys()].filter((k) => !indeg.get(k)); while (q.length) { const u = q.shift(); order.push(u); for (const v of adj.get(u)) { indeg.set(v, indeg.get(v) - 1); if (!indeg.get(v)) q.push(v); } }
+  const rank = new Map([...adj.keys()].map((k) => [k, 0]));
+  for (let pass = 0; pass < 25; pass++) { let moved = false; for (const u of order) for (const v of adj.get(u)) if (rank.get(v) < rank.get(u) + 1) { rank.set(v, rank.get(u) + 1); moved = true; }
+    for (const [a, b] of level) { const m = Math.max(rank.get(a), rank.get(b)); if (rank.get(a) !== m || rank.get(b) !== m) { rank.set(a, m); rank.set(b, m); moved = true; } } if (!moved) break; }
+  // relations that already follow from others are not drawn
+  const edges = []; let redundant = 0; for (const [u, s] of adj) for (const v of s) { const other = (n, seen = new Set()) => n === v || [...adj.get(n)].some((m) => !seen.has(m) && (seen.add(m), other(m, seen))); if ([...s].some((n) => n !== v && other(n))) redundant++; else edges.push([u, v]); }
+  const members = new Map(); for (const k of info.keys()) { const r = find(k); if (!members.has(r)) members.set(r, []); members.get(r).push(k); }
+  const linked = new Set(); for (const [u, v] of edges) { linked.add(u); linked.add(v); } for (const [a, b] of level) { linked.add(a); linked.add(b); }
+  const floating = [...adj.keys()].filter((k) => !linked.has(k) && members.get(k).length === 1).sort();
+  return { info, members, rank, edges, level, cycles, redundant, floating, nodes: [...adj.keys()].filter((k) => !floating.includes(k)) };
+}
+function matrixSvg(m, area) {
+  const BW = 156, BH = 50, GX = 22, GY = 46, rows = []; for (const n of m.nodes) { const r = m.rank.get(n); (rows[r] = rows[r] || []).push(n); }
+  for (let i = 0; i < rows.length; i++) rows[i] = (rows[i] || []).sort();
+  const pos = new Map(); const place = () => { const maxN = Math.max(1, ...rows.map((r) => r.length)); rows.forEach((r, i) => r.forEach((n, j) => pos.set(n, [GX + (maxN - r.length) * (BW + GX) / 2 + j * (BW + GX), 40 + i * (BH + GY)]))); return maxN; };
+  let maxN = place(); for (let sweep = 0; sweep < 3; sweep++) { for (let i = 1; i < rows.length; i++) { const bary = (n) => { const ps = m.edges.filter((e) => e[1] === n).map((e) => pos.get(e[0])[0]); return ps.length ? ps.reduce((a, b) => a + b, 0) / ps.length : pos.get(n)[0]; }; rows[i].sort((a, b) => bary(a) - bary(b)); } maxN = place(); }
+  const W = maxN * (BW + GX) + GX, H = 40 + rows.length * (BH + GY); const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  let s = '<svg xmlns="http://www.w3.org/2000/svg" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" font-family="Arial, Helvetica, sans-serif"><rect width="' + W + '" height="' + H + '" fill="#fff"/><text x="' + GX + '" y="22" font-size="15" font-weight="bold" fill="#1c2733">ZBK · Harris matrix · Area ' + esc(area) + ' · ' + today() + '</text>';
+  for (const [u, v] of m.edges) { const [x1, y1] = pos.get(u), [x2, y2] = pos.get(v); const my = y2 - GY / 2; s += '<path d="M' + (x1 + BW / 2) + ',' + (y1 + BH) + ' V' + my + ' H' + (x2 + BW / 2) + ' V' + y2 + '" fill="none" stroke="#3c4d5c" stroke-width="1.8"/>'; }
+  for (const [a, b] of m.level) { const [x1, y1] = pos.get(a), [x2] = pos.get(b); const l = Math.min(x1, x2) + BW, r = Math.max(x1, x2); s += '<path d="M' + l + ',' + (y1 + BH / 2 - 3) + ' H' + r + ' M' + l + ',' + (y1 + BH / 2 + 3) + ' H' + r + '" stroke="#1e7a3c" stroke-width="1.6"/>'; }
+  for (const n of m.nodes) { const [x, y] = pos.get(n), mem = m.members.get(n), i0 = m.info.get(mem[0]); const col = i0.ghost ? '#8796a5' : PL_COL[mem[0][0]] || '#3c4d5c';
+    s += '<g class="mxb" data-id="' + (i0.id || '') + '" style="cursor:pointer"><rect x="' + x + '" y="' + y + '" width="' + BW + '" height="' + BH + '" rx="6" fill="#fff" stroke="' + col + '" stroke-width="2"' + (i0.ghost ? ' stroke-dasharray="5 4"' : '') + '/><text x="' + (x + BW / 2) + '" y="' + (y + 19) + '" text-anchor="middle" font-size="' + (mem.length > 1 ? 11 : 14) + '" font-weight="bold" fill="' + col + '">' + esc(mem.join(' = ')) + '</text><text x="' + (x + BW / 2) + '" y="' + (y + 35) + '" text-anchor="middle" font-size="11" fill="#1c2733">' + esc((i0.what + (i0.q ? ' (?)' : '')).slice(0, 26)) + '</text>' + (i0.phase ? '<text x="' + (x + BW / 2) + '" y="' + (y + 46) + '" text-anchor="middle" font-size="9" fill="#56677a">phase ' + esc(i0.phase.slice(0, 20)) + '</text>' : '') + '</g>'; }
+  return s + '</svg>';
+}
+let mxArea = null, mxSvg = '';
+async function matrixShow() {
+  const recs = await parsedRecs(); const areas = [...new Set(strat(recs).map((r) => r.answers.area))].sort(); if (!mxArea || !areas.includes(mxArea)) mxArea = areas.includes(PL.area) ? PL.area : areas[0] || null;
+  const bar = $('mxAreas'); bar.innerHTML = ''; for (const a of areas) { const c = document.createElement('span'); c.className = 'chip' + (a === mxArea ? ' on' : ''); c.textContent = 'Area ' + a; c.onclick = () => { mxArea = a; matrixShow(); }; bar.appendChild(c); }
+  if (!mxArea) { $('mxBox').innerHTML = ''; $('mxMsg').innerHTML = 'No locus or feature is recorded yet.'; $('mxFloat').textContent = ''; mxSvg = ''; return; }
+  const m = matrixBuild(recs, mxArea); mxSvg = m.nodes.length ? matrixSvg(m, mxArea) : ''; $('mxBox').innerHTML = mxSvg || '<div class="sm">No stratigraphic relations are written in this area yet. Open a locus or a feature and add them under "Stratigraphic relations".</div>';
+  $('mxBox').querySelectorAll('.mxb').forEach((g) => { if (g.dataset.id) g.onclick = () => editRecord(g.dataset.id); });
+  $('mxMsg').innerHTML = (m.cycles.length ? '<div class="warn">Contradictions (' + m.cycles.length + '): look at these in the trench.</div>' + m.cycles.map((c) => '<div class="li warn"><span>' + c.join(' · ') + (c.length > 1 ? ' · which closes a circle' : '') + '</span></div>').join('') : '<span class="ok">No contradictions.</span>')
+    + '<div class="sm">' + m.nodes.length + ' boxes, ' + m.edges.length + ' relations drawn' + (m.redundant ? ', ' + m.redundant + ' left out because they follow from others' : '') + '. Later is above, earlier below. A double green line joins contemporary units; "=" joins units recorded as the same. Touch a box to open its record.</div>';
+  $('mxFloat').textContent = m.floating.length ? 'Without any relation yet (' + m.floating.length + '): ' + m.floating.join(', ') : '';
+}
+function matrixDownload(png) {
+  if (!mxSvg) return alert('There is no matrix to save yet.'); const name = 'ZBK_Harris_matrix_Area_' + mxArea + '_' + today(); const save = (blob, ext) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name + ext; a.click(); };
+  const svgBlob = new Blob([mxSvg], { type: 'image/svg+xml' }); if (!png) return save(svgBlob, '.svg');
+  const im = new Image(); im.onload = () => { const c = document.createElement('canvas'); c.width = im.width * 2; c.height = im.height * 2; const g = c.getContext('2d'); g.scale(2, 2); g.drawImage(im, 0, 0); c.toBlob((b) => save(b, '.png'), 'image/png'); }; im.src = URL.createObjectURL(svgBlob);
+}
+// Asked when a locus or feature is saved: do its relations close a circle with those already recorded?
+function matrixCheck(recs, d) { if (!['locus', 'feature'].includes(d.form) || !(d.answers.relations || []).length) return []; return matrixBuild([...recs.filter((r) => r.id !== d.id), { id: d.id, form: d.form, answers: d.answers }], d.answers.area).cycles; }
 
 // ---------- map: two offline layers read from the device, a slider between them ----------
 let map, meMarker, mapCentered = false, walkLine, recLayer, drawLayer, mmLayer; const layers = {};
@@ -942,7 +1009,7 @@ async function wipe() {
   skInit();
   $('recPoint').onclick = () => { if (!S.pos) return alert('No position yet. The GPS is still searching.'); S.draft.geometry = { type: 'point', points: [[S.pos.lat, S.pos.lon]], acc_m: S.pos.acc }; saveDraft(); openForm(); };
   $('recShape').onclick = () => { if (S.draft.answers.area) PL.area = S.draft.answers.area; plOpen(true); };
-  $('assocAdd').onclick = assocOpen; $('assocDone').onclick = () => history.back(); $('assocQ').oninput = assocList; $('fixSend').onclick = fixSend;
+  $('mxOpen').onclick = () => go('matrix'); $('mxSvgBtn').onclick = () => matrixDownload(false); $('mxPngBtn').onclick = () => matrixDownload(true); $('assocAdd').onclick = assocOpen; $('assocDone').onclick = () => history.back(); $('assocQ').oninput = assocList; $('fixSend').onclick = fixSend;
   $('whatLink').onclick = linkExisting; $('whatNone').onclick = () => go('home'); $('dSave').onclick = saveDesign; $('dName').oninput = () => { DS.name = $('dName').value; }; $('dAbout').oninput = () => { DS.about = $('dAbout').value; }; $('dGroup').onchange = () => { DS.group = $('dGroup').value; }; $('dAdd').onclick = () => { DS.name = $('dName').value; DS.about = $('dAbout').value; DS.group = $('dGroup').value; DS.fields.push({ label: '', type: 'line', options: '', must: false }); designShow(); }; $('dCsv').onclick = () => $('dFile').click(); $('dFile').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) designLoadCsv(f); };
   $('gPoint').onclick = () => geomButton('point'); $('gLine').onclick = () => geomButton('line'); $('gArea').onclick = () => geomButton('area');
   $('syncNow').onclick = sync; $('syncFull').onclick = syncFull; $('mk50').onclick = bulkRecords; $('mk20').onclick = bulkPhotos; $('mkReport').onclick = report; $('wipe').onclick = wipe; $('bgUp').onclick = bgUpload;

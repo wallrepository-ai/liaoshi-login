@@ -35,7 +35,7 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
 </style></head><body>
 <div id="busy" style="display:none;position:fixed;top:0;left:0;right:0;z-index:3000;background:#b5532a;color:#fff;padding:16px 14px;font-weight:bold;font-size:18px;text-align:center;line-height:1.35"><span id="busyT"></span></div>
 <div id="top"><span><span id="back" style="visibility:hidden;border:1.5px solid #fff;border-radius:8px;padding:3px 10px;margin-right:10px">‹ Back</span>ZBK FieldBook · trial</span><span id="who"></span></div>
-<div id="st"><span id="stNet">trial-15</span><span id="stGps">GPS: searching</span><span id="stClock"></span></div>
+<div id="st"><span id="stNet">trial-16</span><span id="stGps">GPS: searching</span><span id="stClock"></span></div>
 <main>
 <section class="scr" id="s-sign">
   <h4>Sign in</h4>
@@ -54,6 +54,7 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
   <div id="home2" style="display:none">
   <button class="p" id="newRec">+ New record</button>
   <button id="resume" style="display:none;border-color:#b5532a"></button>
+  <button id="mxOpen">Harris matrix</button>
   <div class="grid g3"><div><label>Drawing of area</label><select id="plArea"></select></div><div><label>Label to place</label><select id="plLabel"></select></div><div><label>Orthophoto or map drawing</label><button id="plBg" style="margin:0;padding:10px">Import picture…</button></div></div>
   <input type="file" id="plFile" accept="image/*,.jgw,.pgw,.wld,.tfw,.jpgw,.pngw" multiple style="display:none">
   <div class="tb">
@@ -129,6 +130,15 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
   <canvas id="sk" width="900" height="1100"></canvas>
 </section>
 <section class="scr" id="s-recs"><h4>My records</h4><div id="recGroups"></div><div id="recList"></div></section>
+<section class="scr" id="s-matrix">
+  <h4>Harris matrix</h4>
+  <div id="mxAreas"></div>
+  <div id="mxMsg" style="margin:6px 0"></div>
+  <div id="mxBox" style="overflow:auto;border:1.5px solid #8796a5;border-radius:8px;background:#fff;max-height:64vh"></div>
+  <div class="sm" id="mxFloat" style="margin-top:6px"></div>
+  <div class="grid"><button id="mxSvgBtn">Save as drawing (SVG)</button><button id="mxPngBtn">Save as picture (PNG)</button></div>
+  <div class="sm">The matrix is drawn from the "Stratigraphic relations" of the loci and features of the area. To change it, open a record (touch its box) and change its relations. When a locus or feature is saved, the app checks its relations and names any contradiction.</div>
+</section>
 <section class="scr" id="s-assoc">
   <h4>Associate this record with…</h4>
   <div id="assocForms"></div><div id="assocAreas"></div>
