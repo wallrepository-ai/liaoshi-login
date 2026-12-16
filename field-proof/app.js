@@ -5,7 +5,7 @@
 // Owner's rule (2026-12-15): the app never tests whether there is a network. It touches the network only when the
 // user presses Sync now or sends the report.
 'use strict';
-const APP_VERSION = 'trial-12';
+const APP_VERSION = 'trial-13';
 const API = 'https://mzjfnyjparfdeiohlxoa.supabase.co/functions/v1/zad-proof';
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -121,7 +121,7 @@ async function sha256(data) {
 }
 
 // ---------- state ----------
-const S = { name: '', device: '', pos: null, draft: null, stats: {}, walk: null };
+const S = { name: '', role: '', user: null, device: '', pos: null, draft: null, stats: {}, walk: null };
 function deviceType() {
   const ua = navigator.userAgent; const sys = /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /iPhone|iPad/.test(ua) ? 'iOS' : 'other';
   const kind = sys === 'Windows' ? 'laptop' : Math.min(screen.width, screen.height) >= 600 ? 'tablet' : 'phone';
@@ -133,7 +133,7 @@ function times(d = new Date()) {
 }
 function autoFields() {
   const t = times(); const p = S.pos;
-  return { person: S.name, device_type: deviceType(), time_utc: t.iso, time_ub: t.ub, app: APP_VERSION,
+  return { person: S.name, role: S.role || undefined, device_type: deviceType(), time_utc: t.iso, time_ub: t.ub, app: APP_VERSION,
     lat: p ? p.lat : null, lon: p ? p.lon : null, acc_m: p ? p.acc : null, alt_m: p ? p.alt : null, fix_age_s: p ? Math.round((Date.now() - p.at) / 1000) : null };
 }
 
@@ -162,16 +162,31 @@ function gpsShow() {
 // ---------- screens ----------
 let busy = false;
 function setBusy(on, text) { busy = on; $('busy').style.display = on ? 'block' : 'none'; if (text) $('busyT').textContent = text; }
-let curScr = 'home';
+let curScr = 'home', signShow = async () => {}, signSel = {};
+const ROLES = ['Team leader', 'Area manager', 'Expert', 'Team member', 'Viewer'];
+// The tools of the app and the roles each is meant for. Shown on the Tools screen; not enforced in the trial.
+const TOOLS = [
+  ['New record', 'Area, Square, Locus, Feature, Basket, Object, Day log, designed forms', 'Team leader, Area manager; Expert and Team member: their own forms', () => go('pick')],
+  ['Map and drawing', 'The map with its layers; the daily top plan drawn on it; shapes that open their form', 'Team leader, Area manager', () => go('home')],
+  ['Walk a point, line or area', 'Geometry taken by walking with the GPS', 'Everyone who records', () => go('home')],
+  ['Import an orthophoto or map drawing', 'A picture with its world file, laid on the map', 'Team leader, Area manager', () => { go('home'); $('plFile').click(); }],
+  ['My records', 'See, open and edit the records of this device, by kind', 'Everyone: their own records. Team leader: all records (not in the trial)', () => go('recs')],
+  ['Associate records', 'Tie a record to several others, found with filters', 'Everyone who records', null],
+  ['Design a new form', 'A name and one line per field', 'Team leader, Expert', () => go('design')],
+  ['Sync', 'Upload records and reduced photos; upload full-size photos', 'Everyone', () => go('sync')],
+  ['Request a fix', 'Ask the developer for a fix or a change', 'Everyone', () => go('fix')],
+  ['Sign in, change person', 'Another person takes this device; roles and PIN', 'Everyone', () => go('sign')],
+  ['Proof tools', 'Test layers, test data, report, delete everything on this device', 'Developer and Team leader', () => go('proof')] ];
+function toolsShow() { const box = $('toolList'); box.innerHTML = ''; for (const [name, what, who, open] of TOOLS) { const li = document.createElement('div'); li.className = 'li'; li.innerHTML = '<span><b>' + name + '</b><br><span class="sm">' + what + '<br>For: ' + who + '</span></span><span class="sm">' + (open ? 'open ›' : 'inside each record') + '</span>'; if (open) li.onclick = open; box.appendChild(li); } }
 function show(name) {
-  if (name === 'rec' && !S.draft) name = 'home';
+  if (name === 'rec' && !S.draft) name = 'home'; if (!S.user) name = 'sign';
   if (curScr === 'cam' && name !== 'cam') camStop();
   if (curScr === 'assoc' && name === 'rec' && S.draft) parsedRecs().then((r) => assocShow(r.filter((x) => x.id !== S.draft.id)));
   curScr = name;
   document.querySelectorAll('.scr').forEach((s) => s.classList.toggle('on', s.id === 's-' + name));
   document.querySelectorAll('nav div').forEach((n) => n.classList.toggle('on', n.dataset.go === name));
-  $('back').style.visibility = name === 'home' ? 'hidden' : 'visible';
-  if (name === 'home') { refreshHome(); if (S.name) showMap(); } if (name === 'recs') showRecs(); if (name === 'sync') fullLine(); if (name === 'pick') buildPicker($('pickForms'), (id) => newRecord(null, id), true); if (name === 'fix') fixShow();
+  $('back').style.visibility = name === 'home' || !S.user ? 'hidden' : 'visible'; document.querySelector('nav').style.display = S.user ? '' : 'none';
+  if (name === 'home') { refreshHome(); if (S.name) showMap(); } if (name === 'recs') showRecs(); if (name === 'sync') fullLine(); if (name === 'pick') buildPicker($('pickForms'), (id) => newRecord(null, id), true); if (name === 'fix') fixShow(); if (name === 'tools') toolsShow(); if (name === 'sign') signShow();
   window.scrollTo(0, 0);
 }
 function go(name) {
@@ -781,13 +796,22 @@ async function wipe() {
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   S.device = await get('kv', 'device'); if (!S.device) { S.device = uuid(); await put('kv', S.device, 'device'); }
-  S.name = await get('kv', 'name') || '';
+  S.user = await get('kv', 'user') || null; S.name = S.user ? S.user.name : ''; S.role = S.user ? S.user.role : '';
   if (!(await get('kv', 'battery_start'))) try { const b = await navigator.getBattery(); await put('kv', { level: Math.round(b.level * 100), at: new Date().toISOString() }, 'battery_start'); } catch (e) { /* not offered */ }
   plInit(); plTools();
-  const ready = () => { $('who').textContent = S.name; $('setup').style.display = 'none'; $('home2').style.display = 'block'; startGps(); refreshHome(); showMap(); };
-  if (S.name) ready();
-  $('saveName').onclick = async () => { const n = $('name').value.trim(); if (!n) return; S.name = n; await put('kv', n, 'name'); ready(); };
-  document.querySelectorAll('[data-go]').forEach((b) => { b.onclick = () => { if (S.name) go(b.dataset.go); }; });
+  const ready = () => { $('who').textContent = S.name + ' · ' + S.role; $('home2').style.display = 'block'; if (gpsWatch === null) startGps(); go('home'); };
+  // Sign-in (trial 13): a person, a role and, if wanted, a PIN, kept on this device. The roles prepare the permissions
+  // of the real system; in the trial nothing is refused, the Tools list only shows who each tool is meant for.
+  const signIn = async (u) => { if (u.pin && prompt('PIN of ' + u.name) !== u.pin) return alert('The PIN is not right.'); S.user = u; S.name = u.name; S.role = u.role; await put('kv', u, 'user'); await put('kv', u.name, 'name'); ready(); };
+  signShow = async () => { const users = (await get('kv', 'users')) || []; const box = $('signUsers'); box.innerHTML = users.length ? '<h4>People on this device</h4>' : '';
+    for (const u of users) { const b = document.createElement('button'); b.textContent = u.name + ' · ' + u.role + (u.area ? ' · Area ' + u.area : '') + (u.pin ? ' · PIN' : ''); b.onclick = () => signIn(u); box.appendChild(b); }
+    const legacy = await get('kv', 'name'); if (legacy && !$('name').value) $('name').value = legacy;
+    for (const [id, opts, key] of [['signRoles', ROLES, 'role'], ['signAreas', ['-', ...AREAS], 'area']]) { const c0 = $(id); c0.innerHTML = ''; for (const o of opts) { const c = document.createElement('span'); c.className = 'chip'; c.textContent = o; c.onclick = () => { signSel[key] = o; c0.querySelectorAll('.chip').forEach((x) => x.classList.toggle('on', x === c)); }; c0.appendChild(c); } } };
+  $('saveName').onclick = async () => { const n = $('name').value.trim(); if (!n || !signSel.role) return alert('Give your name and choose your role.'); const u = { name: n, role: signSel.role, area: signSel.area && signSel.area !== '-' ? signSel.area : '', pin: $('pin').value.trim() };
+    const users = ((await get('kv', 'users')) || []).filter((x) => x.name !== n); users.push(u); await put('kv', users, 'users'); $('name').value = $('pin').value = ''; signSel = {}; await signIn({ ...u, pin: '' }); S.user = u; await put('kv', u, 'user'); };
+  $('who').onclick = () => go('sign');
+  if (S.user) ready(); else show('sign');
+  document.querySelectorAll('[data-go]').forEach((b) => { b.onclick = () => { if (S.user) go(b.dataset.go); }; });
   await loadCustomForms(); history.replaceState({ s: 'home' }, '');
   $('back').onclick = () => history.back();
   $('newRec').onclick = () => go('pick');
