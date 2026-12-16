@@ -5,7 +5,7 @@
 // Owner's rule (2026-12-15): the app never tests whether there is a network. It touches the network only when the
 // user presses Sync now or sends the report.
 'use strict';
-const APP_VERSION = 'trial-16';
+const APP_VERSION = 'trial-17';
 const API = 'https://mzjfnyjparfdeiohlxoa.supabase.co/functions/v1/zad-proof';
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -686,6 +686,16 @@ function plTools() {
   $('plClose').style.display = PL.tool === 'poly' ? '' : 'none'; $('map').style.cursor = PL.tool === 'move' ? '' : 'crosshair';
 }
 
+// ---------- GIS file (trial 17): every shape drawn on the map or walked is kept in real coordinates (latitude and
+// longitude, WGS84), so a shape drawn over a georeferenced orthophoto is georeferenced itself. This writes them as
+// GeoJSON, which QGIS and ArcGIS open directly. ----------
+async function gisCollect() {
+  const feats = []; for (const r of await parsedRecs()) { const g = r.geometry; if (!g || !g.points || g.on_plan) continue; const ll = g.points.map((p) => [Number(p[1].toFixed(7)), Number(p[0].toFixed(7))]);
+    const geometry = g.type === 'point' ? { type: 'Point', coordinates: ll[0] } : g.type === 'line' ? { type: 'LineString', coordinates: ll } : { type: 'Polygon', coordinates: [[...ll, ll[0]]] };
+    feats.push({ type: 'Feature', geometry, properties: { number: r.answers.code || '', form: formOf(r.form).name, title: formOf(r.form).title(r.answers, r), area_code: r.answers.area || '', area_m2: g.area_m2 ? Number(g.area_m2.toFixed(2)) : null, length_m: g.length_m ? Number(g.length_m.toFixed(2)) : null, made: g.drawn ? 'drawn on the map' : 'walked with GPS', gps_accuracy_m: g.acc_m || null, person: r.auto.person, time_utc: r.auto.time_utc, record_id: r.id } }); }
+  return { type: 'FeatureCollection', name: 'ZBK_FieldBook_shapes', crs: { type: 'name', properties: { name: 'urn:ogc:def:crs:OGC:1.3:CRS84' } }, features: feats };
+}
+async function gisDownload() { const fc = await gisCollect(); if (!fc.features.length) return alert('No record has a shape, line or point yet.'); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(fc, null, 1)], { type: 'application/geo+json' })); a.download = 'ZBK_shapes_' + today() + '.geojson'; a.click(); $('plMsg').textContent = fc.features.length + ' shapes saved as a GIS file (GeoJSON, WGS84). It opens in QGIS and ArcGIS.'; }
 // ---------- Harris matrix (trial 16): drawn from the stratigraphic relations written on loci and features.
 // Later units stand above earlier ones. "Is the same as" joins units into one box; "is contemporary with" and
 // "bonds with" put them on one level; a circle of relations is a contradiction and is named, never repaired silently;
@@ -1009,7 +1019,7 @@ async function wipe() {
   skInit();
   $('recPoint').onclick = () => { if (!S.pos) return alert('No position yet. The GPS is still searching.'); S.draft.geometry = { type: 'point', points: [[S.pos.lat, S.pos.lon]], acc_m: S.pos.acc }; saveDraft(); openForm(); };
   $('recShape').onclick = () => { if (S.draft.answers.area) PL.area = S.draft.answers.area; plOpen(true); };
-  $('mxOpen').onclick = () => go('matrix'); $('mxSvgBtn').onclick = () => matrixDownload(false); $('mxPngBtn').onclick = () => matrixDownload(true); $('assocAdd').onclick = assocOpen; $('assocDone').onclick = () => history.back(); $('assocQ').oninput = assocList; $('fixSend').onclick = fixSend;
+  $('gisBtn').onclick = gisDownload; $('mxOpen').onclick = () => go('matrix'); $('mxSvgBtn').onclick = () => matrixDownload(false); $('mxPngBtn').onclick = () => matrixDownload(true); $('assocAdd').onclick = assocOpen; $('assocDone').onclick = () => history.back(); $('assocQ').oninput = assocList; $('fixSend').onclick = fixSend;
   $('whatLink').onclick = linkExisting; $('whatNone').onclick = () => go('home'); $('dSave').onclick = saveDesign; $('dName').oninput = () => { DS.name = $('dName').value; }; $('dAbout').oninput = () => { DS.about = $('dAbout').value; }; $('dGroup').onchange = () => { DS.group = $('dGroup').value; }; $('dAdd').onclick = () => { DS.name = $('dName').value; DS.about = $('dAbout').value; DS.group = $('dGroup').value; DS.fields.push({ label: '', type: 'line', options: '', must: false }); designShow(); }; $('dCsv').onclick = () => $('dFile').click(); $('dFile').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) designLoadCsv(f); };
   $('gPoint').onclick = () => geomButton('point'); $('gLine').onclick = () => geomButton('line'); $('gArea').onclick = () => geomButton('area');
   $('syncNow').onclick = sync; $('syncFull').onclick = syncFull; $('mk50').onclick = bulkRecords; $('mk20').onclick = bulkPhotos; $('mkReport').onclick = report; $('wipe').onclick = wipe; $('bgUp').onclick = bgUpload;

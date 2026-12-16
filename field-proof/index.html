@@ -35,7 +35,7 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
 </style></head><body>
 <div id="busy" style="display:none;position:fixed;top:0;left:0;right:0;z-index:3000;background:#b5532a;color:#fff;padding:16px 14px;font-weight:bold;font-size:18px;text-align:center;line-height:1.35"><span id="busyT"></span></div>
 <div id="top"><span><span id="back" style="visibility:hidden;border:1.5px solid #fff;border-radius:8px;padding:3px 10px;margin-right:10px">‹ Back</span>ZBK FieldBook · trial</span><span id="who"></span></div>
-<div id="st"><span id="stNet">trial-16</span><span id="stGps">GPS: searching</span><span id="stClock"></span></div>
+<div id="st"><span id="stNet">trial-17</span><span id="stGps">GPS: searching</span><span id="stClock"></span></div>
 <main>
 <section class="scr" id="s-sign">
   <h4>Sign in</h4>
@@ -74,6 +74,8 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
   <details><summary>Map layers</summary>
   <div class="grid"><div><label>Base</label><select id="baseSel"></select></div><div><label>Over it</label><select id="overSel"></select></div></div>
   <label>Upper layer shows through at <span id="opV">50</span>% (slide to fade it)</label><input type="range" id="op" min="0" max="100" value="50" style="width:100%">
+  <button id="gisBtn">Save all shapes as a GIS file (GeoJSON)</button>
+  <div class="sm">Shapes drawn on the map are kept in real coordinates. Drawn over an orthophoto that was imported with its world file, they sit at their true place and open there in QGIS.</div>
   <h4>Orthophotos and map drawings on this device</h4><div id="orthoList"></div>
   <label>Imported orthophoto shows at (slide to fade it)</label><input type="range" id="orthoOp" min="0" max="100" value="90" style="width:100%">
   </details>
