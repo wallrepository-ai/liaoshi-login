@@ -5,7 +5,7 @@
 // Owner's rule (2026-12-15): the app never tests whether there is a network. It touches the network only when the
 // user presses Sync now or sends the report.
 'use strict';
-const APP_VERSION = 'trial-14';
+const APP_VERSION = 'trial-15';
 const API = 'https://mzjfnyjparfdeiohlxoa.supabase.co/functions/v1/zad-proof';
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -299,7 +299,7 @@ function readingsField(w, ans, key, after) {
 const blockLeft = (recs, area, kind) => { const forms = kind === 'unit' ? ['locus', 'feature'] : ['basket']; const used = new Set(recs.filter((r) => forms.includes(r.form) && r.answers.area === area).map((r) => r.answers.number));
   return (((S.blocks || {})[area] || {})[kind] || []).reduce((n, [f, t]) => { for (let i = f; i <= t; i++) if (!used.has(i)) n++; return n; }, 0); };
 async function takeNumbers(area) {
-  const j = await api('numbers', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ device: S.device, person: S.name, area, units: 20, baskets: 100 }) });
+  const j = await api('numbers', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ device: S.device, person: S.name, area, units: 50, baskets: 250 }) });
   const b = S.blocks || {}; b[area] = b[area] || { unit: [], basket: [] }; for (const k of ['unit', 'basket']) if (j.blocks[k]) b[area][k].push(j.blocks[k]); S.blocks = b; await put('kv', b, 'blocks'); return j.blocks;
 }
 async function numbersShow() {
@@ -784,7 +784,7 @@ async function sync() {
     for (const r of recs) { const ok = cr.get(r.id) === r.sha; if (!ok) lostR++; if (r.synced !== ok) { r.synced = ok; await put('records', r); } }
     for (const p of phos) { const ok = cp.get(p.id) === p.sha_small; if (!ok) lostP++; if (p.synced !== ok) { p.synced = ok; await put('photos', p); } }
     const secs = Math.round((Date.now() - t0) / 1000);
-    try { const pr = await parsedRecs(); for (const a of Object.keys(S.blocks || {})) if (blockLeft(pr, a, 'unit') < 8 || blockLeft(pr, a, 'basket') < 30) await takeNumbers(a); } catch (e) { /* numbers can be taken at the next sync */ }
+    try { const pr = await parsedRecs(); for (const a of Object.keys(S.blocks || {})) if (blockLeft(pr, a, 'unit') < 15 || blockLeft(pr, a, 'basket') < 75) await takeNumbers(a); } catch (e) { /* numbers can be taken at the next sync */ }
     const res = { at: new Date().toISOString(), records: recs.length, photos: phos.length, sent_records: todoR.length, sent_photos: todoP.length, sent_bytes: sentBytes, seconds: secs, missing_records: lostR, missing_photos: lostP };
     await put('kv', res, 'last_sync');
     msg.innerHTML = lostR + lostP === 0 ? '<span class="ok">UPLOAD COMPLETE. Nothing lost.</span> All ' + recs.length + ' records and ' + phos.length + ' reduced photos are in the cloud, each checked by its checksum. Sent now: ' + todoR.length + ' records, ' + todoP.length + ' photos (' + mb(sentBytes) + ') in ' + secs + ' s.'
