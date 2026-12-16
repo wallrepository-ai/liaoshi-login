@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="theme-color" content="#27455c"><meta name="robots" content="noindex">
-<title>Field proof</title>
+<title>ZBK FieldBook</title>
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="stylesheet" href="leaflet.css">
 <style>
 *{box-sizing:border-box}html,body{margin:0;height:100%;font-family:Arial,Helvetica,sans-serif;background:#fbfaf7;color:#1c2733;font-size:16px}
@@ -27,8 +27,8 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
 .tl{position:absolute;left:3px;top:2px;font-size:9px;color:#000a}
 </style></head><body>
 <div id="busy" style="display:none;position:fixed;top:0;left:0;right:0;z-index:3000;background:#b5532a;color:#fff;padding:16px 14px;font-weight:bold;font-size:18px;text-align:center;line-height:1.35"><span id="busyT"></span></div>
-<div id="top"><span>Field proof</span><span id="who"></span></div>
-<div id="st"><span id="stNet">proof-9</span><span id="stGps">GPS: searching</span><span id="stClock"></span></div>
+<div id="top"><span>ZBK FieldBook · trial</span><span id="who"></span></div>
+<div id="st"><span id="stNet">trial-10</span><span id="stGps">GPS: searching</span><span id="stClock"></span></div>
 <main>
 <section class="scr on" id="s-home">
   <div id="setup"><label>Your name (once)</label><input type="text" id="name" placeholder="Name"><button id="saveName">Start</button></div>
@@ -44,6 +44,31 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
   <div class="li"><span>Works with no network</span><span id="cSw">?</span></div>
   <div class="sm" id="spaceMsg"></div>
   </div>
+</section>
+<section class="scr" id="s-pick">
+  <h4>What do you record?</h4>
+  <button class="p" data-form="unit">Excavation Unit<br><span style="font-size:14px;font-weight:normal">Locus / Feature / Wall</span></button>
+  <button class="p" data-form="basket">Basket</button>
+  <button class="p" data-form="plan">Daily top plan (drawing)</button>
+  <button data-form="context">Survey or other record (test form)</button>
+  <div class="sm">Words: the PI's terms first, the Ein Gedi term beside it. Numbers come from the area's bank (Area A: units 101 to 199, baskets 1001 to 1999) and are also shown as L27A101.</div>
+</section>
+<section class="scr" id="s-plan">
+  <div class="grid g3"><div><label>Area</label><select id="plArea"></select></div><div><label>Background</label><select id="plBg"><option value="white">White sheet</option><option value="mm">Millimetric sheet</option><option value="photo">Photo or orthophoto...</option></select></div><div><label>Label to place</label><select id="plLabel"></select></div></div>
+  <input type="file" id="plFile" accept="image/*" style="display:none">
+  <div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0">
+    <button style="width:auto;margin:0;padding:10px 14px" data-pcol="#3a3a3a">Pencil</button>
+    <button style="width:auto;margin:0;padding:10px 14px;color:#1e7a3c" data-pcol="#1e7a3c">Green</button>
+    <button style="width:auto;margin:0;padding:10px 14px;color:#c0392b" data-pcol="#c0392b">Red</button>
+    <button style="width:auto;margin:0;padding:10px 14px;color:#1f4fa8" data-pcol="#1f4fa8">Blue</button>
+    <button style="width:auto;margin:0;padding:10px 14px;color:#a08400" data-pcol="#f2c400">Yellow fill</button>
+    <button style="width:auto;margin:0;padding:10px 14px" data-ptool="label">Place label</button>
+    <button style="width:auto;margin:0;padding:10px 14px" data-ptool="level">Level</button>
+    <button style="width:auto;margin:0;padding:10px 14px" id="plUndo">Undo</button>
+    <button style="width:auto;margin:0;padding:10px 14px;background:#b5532a;color:#fff;border-color:#b5532a" id="plSave">Save plan</button>
+  </div>
+  <canvas id="pl" width="1500" height="1050" style="border:1.5px solid #8796a5;border-radius:8px;background:#fff;touch-action:none;width:100%"></canvas>
+  <div class="sm">Draw with the pen or a finger. "Place label": choose a unit or basket above, then touch its place. "Level": touch the point and type the height. The header fills itself from today's records. The drawing is kept for the day.</div>
 </section>
 <section class="scr" id="s-rec">
   <div class="auto" id="autoBox"></div>

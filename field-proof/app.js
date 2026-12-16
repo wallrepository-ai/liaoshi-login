@@ -5,7 +5,7 @@
 // Owner's rule (2026-12-15): the app never tests whether there is a network. It touches the network only when the
 // user presses Sync now or sends the report.
 'use strict';
-const APP_VERSION = 'proof-9';
+const APP_VERSION = 'trial-10';
 const API = 'https://mzjfnyjparfdeiohlxoa.supabase.co/functions/v1/zad-proof';
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -13,12 +13,57 @@ const uuid = () => crypto.randomUUID();
 const mb = (n) => (n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : n >= 10485760 ? Math.round(n / 1048576) + ' MB' : n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.round(n / 1024) + ' KB');
 
 // The form, as it would come from an expert's spreadsheet: one row per field.
-const FORM = { id: 'context', version: 1, title: 'Excavation context (test form)', fields: [
-  { key: 'pit', label: 'Pit', type: 'choice', options: ['1 Street', '2 Structure', '3 City wall', '4 Gate', '5 Canal section'], must: true },
-  { key: 'kind', label: 'Type', type: 'chips', options: ['layer', 'fill', 'cut', 'wall', 'floor'], must: true },
-  { key: 'color', label: 'Soil color (Munsell)', type: 'choice', options: ['10YR 5/3', '10YR 4/2', '7.5YR 5/4', '2.5Y 6/3'] },
-  { key: 'depth', label: 'Depth (cm)', type: 'number' },
-  { key: 'text', label: 'Description', type: 'text' } ] };
+// The forms, as they would come from the experts' spreadsheets: one row per field. Trial 10 (2026-12-16): the PI's
+// words are the base and the Ein Gedi word stands beside each as a synonym; numbers come from the PI's banks per area
+// and are also shown in the Ein Gedi way (L27A101).
+const AREAS = ['A', 'B', 'C', 'D', 'E', 'F'];
+const DEFS = ['Top soil', 'Accumulation', 'Accumulation below top soil', 'Accumulation above floor', 'Debris', 'Collapse (stone, brick)', 'Fill', 'Pit', 'Pit fill', 'Post hole', 'Floor', 'Floor make-up', 'Hearth', 'Ash layer', 'Wall', 'Installation', 'Architectural element', 'Sterile / geological layer', 'Cleaning'];
+const FEATURE_DEFS = ['Floor', 'Hearth', 'Installation', 'Architectural element'];
+const kindLetter = (def) => (def === 'Wall' ? 'W' : FEATURE_DEFS.includes(def) ? 'F' : 'L');
+const synUnit = (a) => kindLetter(a.definition) + '27' + a.area + a.number;
+const unitsOf = (recs, area) => recs.filter((r) => r.form === 'unit' && (!area || r.answers.area === area));
+function nextNo(recs, form, area, factor) {
+  const base = (AREAS.indexOf(area) + 1) * factor; const used = recs.filter((r) => r.form === form && r.answers.area === area).map((r) => r.answers.number || 0);
+  return Math.max(base, ...used) + 1;
+}
+const FORMS = {
+  unit: { id: 'unit', version: 1, name: 'Excavation Unit (Locus / Feature / Wall)', fields: [
+    { key: 'area', label: 'Area', type: 'chips', options: AREAS, must: true, kept: true },
+    { key: 'number', label: 'Unit number (Locus number), given by the app', type: 'auto' },
+    { key: 'definition', label: 'Definition (Type)', type: 'choice', options: DEFS, must: true },
+    { key: 'uncertain', label: 'Definition is uncertain (?)', type: 'check' },
+    { key: 'reason', label: 'Reason for opening', type: 'choice', options: ['Change in sediment', 'New feature (pit, post hole, wall, floor, hearth)', 'Splitting a unit', 'Expanding the area', 'Exploring', 'Checking an anomaly', 'Below the previous unit'] },
+    { key: 'square', label: 'Square(s)', type: 'line' },
+    { key: 'phase', label: 'Phase (may be set later)', type: 'line' },
+    { key: 'above', label: 'Unit above (this unit is below)', type: 'choice', options: (recs, a) => unitsOf(recs, a.area).map((r) => r.answers.number + ' · ' + synUnit(r.answers)) },
+    { key: 'below', label: 'Unit below (this unit is above)', type: 'choice', options: (recs, a) => unitsOf(recs, a.area).map((r) => r.answers.number + ' · ' + synUnit(r.answers)) },
+    { key: 'ew', label: 'Dimensions: E-W (m)', type: 'number' }, { key: 'ns', label: 'Dimensions: N-S (m)', type: 'number' },
+    { key: 'upper', label: 'Upper levels NW, NE, SW, SE', type: 'line' }, { key: 'lower', label: 'Lower levels NW, NE, SW, SE', type: 'line' },
+    { key: 'orientation', label: 'Wall: orientation', type: 'chips', options: ['E-W', 'N-S', 'other'], showIf: (a) => a.definition === 'Wall' },
+    { key: 'material', label: 'Wall: material', type: 'choice', options: ['Fieldstone', 'Dressed stone', 'Mudbrick', 'Rammed earth', 'Mixed'], showIf: (a) => a.definition === 'Wall' },
+    { key: 'courses', label: 'Wall: number of courses', type: 'number', showIf: (a) => a.definition === 'Wall' },
+    { key: 'matrix', label: 'Description of matrix (hardness, color, sherds, bones)', type: 'text' },
+    { key: 'special', label: 'Special finds', type: 'line' } ],
+    derive: (a, recs) => { if (a.area && !a.number) a.number = nextNo(recs, 'unit', a.area, 100); return a.area ? { number: a.number + '   ·   ' + synUnit(a) } : { number: 'choose the area first' }; },
+    title: (a) => 'Unit ' + a.number + ' · ' + synUnit(a) + ' · ' + a.definition + (a.uncertain ? ' (?)' : '') },
+  basket: { id: 'basket', version: 1, name: 'Basket', fields: [
+    { key: 'unit', label: 'Excavation Unit (Locus)', type: 'choice', options: (recs) => unitsOf(recs).map((r) => r.answers.area + ' ' + r.answers.number + ' · ' + synUnit(r.answers) + ' · ' + r.answers.definition), must: true, kept: true },
+    { key: 'number', label: 'Basket number, given by the app', type: 'auto' },
+    { key: 'contents', label: 'Contents (one kind of thing per basket)', type: 'chips', options: ['Pottery', 'Bones', 'Bone-Object', 'Metal', 'Figurine', 'Ground-Stone', 'Stone-Tool', 'Flint', 'Wood', 'Charcoal', 'Glass', 'C14', 'Soil sample', 'Flotation', 'Geology', 'Sample'], must: true },
+    { key: 'upper', label: 'Upper level', type: 'number' }, { key: 'lower', label: 'Lower level', type: 'number' },
+    { key: 'comments', label: 'Comments on the content', type: 'text' } ],
+    derive: (a, recs) => { if (!a.unit) return { number: 'choose the unit first' }; a.area = a.unit[0]; if (!a.number) a.number = nextNo(recs, 'basket', a.area, 1000); return { number: a.number + '   ·   B27' + a.area + a.number + '   ·   tag: ZBK / Area ' + a.area + ' / Unit ' + a.unit.split(' ')[1] + ' / Basket ' + a.number + (a.contents ? ' / ' + a.contents : '') }; },
+    title: (a) => 'Basket ' + a.number + ' · ' + a.contents + ' · unit ' + a.unit.split(' ')[1] },
+  context: { id: 'context', version: 1, name: 'Survey or other record (test form)', fields: [
+    { key: 'pit', label: 'Pit', type: 'choice', options: ['1 Street', '2 Structure', '3 City wall', '4 Gate', '5 Canal section'], must: true },
+    { key: 'kind', label: 'Type', type: 'chips', options: ['layer', 'fill', 'cut', 'wall', 'floor'], must: true },
+    { key: 'color', label: 'Soil color (Munsell)', type: 'choice', options: ['10YR 5/3', '10YR 4/2', '7.5YR 5/4', '2.5Y 6/3'] },
+    { key: 'depth', label: 'Depth (cm)', type: 'number' },
+    { key: 'text', label: 'Description', type: 'text' } ],
+    title: (a, d) => (a.pit || d.geometry && d.geometry.type || 'Record') + ' · ' + (a.kind || '') },
+  plan: { id: 'plan', version: 1, name: 'Daily top plan (drawing)', fields: [], title: (a) => 'Daily top plan · Area ' + a.area + ' · ' + a.date } };
+const FORM = FORMS.context;
+const parsedRecs = async () => (await all('records')).map((r) => JSON.parse(r.payload));
 
 // ---------- storage: IndexedDB for records and photo rows, OPFS for files ----------
 let db, root;
@@ -131,26 +176,41 @@ async function refreshHome() {
 }
 
 // ---------- a record ----------
-function newRecord(geom) {
-  S.draft = { id: uuid(), form: FORM.id, form_version: FORM.version, answers: {}, photos: [], geometry: geom || null, auto: autoFields() };
-  const a = S.draft.auto;
-  $('autoBox').innerHTML = '<b>Filled by the app:</b> ' + a.person + ' · ' + a.device_type + '<br>' +
+async function newRecord(geom, formId) {
+  const F = FORMS[formId || 'context']; const recs = await parsedRecs(); const kept = (await get('kv', 'kept_' + F.id)) || {};
+  S.form = F; S.draft = { id: uuid(), form: F.id, form_version: F.version, answers: {}, photos: [], geometry: geom || null, auto: autoFields() };
+  const a = S.draft.auto, ans = S.draft.answers;
+  $('autoBox').innerHTML = '<b>' + F.name + '</b><br><b>Filled by the app:</b> ' + a.person + ' · ' + a.device_type + '<br>' +
     (a.lat == null ? 'no position yet' : a.lat.toFixed(5) + ', ' + a.lon.toFixed(5) + ' ±' + a.acc_m + ' m' + (a.alt_m == null ? '' : ' · ' + a.alt_m + ' m')) +
     '<br>' + a.time_ub + ' · ' + times().utc + (geom ? '<br>Geometry: ' + geom.type + ', ' + geom.points.length + ' point(s)' : '');
-  const box = $('formBox'); box.innerHTML = '';
-  for (const f of FORM.fields) {
-    const l = document.createElement('label'); l.textContent = f.label + (f.must ? ' *' : ''); box.appendChild(l);
+  const box = $('formBox'); box.innerHTML = ''; const wraps = [];
+  const changed = () => {
+    const shown = F.derive ? F.derive(ans, recs) : {};
+    for (const [f, w] of wraps) { w.style.display = !f.showIf || f.showIf(ans) ? '' : 'none'; if (f.type === 'auto') w.querySelector('.auto').textContent = shown[f.key] || ''; }
+  };
+  for (const f of F.fields) {
+    const w = document.createElement('div'); wraps.push([f, w]); box.appendChild(w);
+    if (f.kept && kept[f.key] != null) ans[f.key] = kept[f.key];
+    const l = document.createElement('label'); l.textContent = f.label + (f.must ? ' *' : '') + (f.kept ? '  (kept from the last record)' : ''); w.appendChild(l);
+    const opts = typeof f.options === 'function' ? f.options(recs, ans) : f.options;
     if (f.type === 'chips') {
-      const w = document.createElement('div');
-      for (const o of f.options) { const c = document.createElement('span'); c.className = 'chip'; c.textContent = o; c.onclick = () => { S.draft.answers[f.key] = o; w.querySelectorAll('.chip').forEach((x) => x.classList.toggle('on', x === c)); }; w.appendChild(c); }
-      box.appendChild(w);
+      const d = document.createElement('div');
+      for (const o of opts) { const c = document.createElement('span'); c.className = 'chip' + (ans[f.key] === o ? ' on' : ''); c.textContent = o; c.onclick = () => { if (f.key === 'area') ans.number = null; ans[f.key] = o; d.querySelectorAll('.chip').forEach((x) => x.classList.toggle('on', x === c)); changed(); }; d.appendChild(c); }
+      w.appendChild(d);
     } else if (f.type === 'choice') {
-      const s = document.createElement('select'); s.innerHTML = '<option value=""></option>' + f.options.map((o) => '<option>' + o + '</option>').join(''); s.onchange = () => { S.draft.answers[f.key] = s.value; }; box.appendChild(s);
+      const e = document.createElement('select'); e.innerHTML = '<option value=""></option>' + opts.map((o) => '<option>' + o + '</option>').join(''); if (ans[f.key] && opts.includes(ans[f.key])) e.value = ans[f.key]; else delete ans[f.key];
+      e.onchange = () => { if (f.key === 'unit') ans.number = null; ans[f.key] = e.value; changed(); }; w.appendChild(e);
     } else if (f.type === 'number') {
-      const i = document.createElement('input'); i.type = 'number'; i.inputMode = 'decimal'; i.onchange = () => { S.draft.answers[f.key] = i.value === '' ? null : Number(i.value); }; box.appendChild(i);
-    } else { const t = document.createElement('textarea'); t.rows = 3; t.onchange = () => { S.draft.answers[f.key] = t.value; }; box.appendChild(t); }
+      const e = document.createElement('input'); e.type = 'number'; e.inputMode = 'decimal'; e.step = 'any'; e.onchange = () => { ans[f.key] = e.value === '' ? null : Number(e.value); }; w.appendChild(e);
+    } else if (f.type === 'line') {
+      const e = document.createElement('input'); e.type = 'text'; e.onchange = () => { ans[f.key] = e.value; }; w.appendChild(e);
+    } else if (f.type === 'check') {
+      const e = document.createElement('input'); e.type = 'checkbox'; e.style.cssText = 'width:26px;height:26px'; e.onchange = () => { ans[f.key] = e.checked; }; w.appendChild(e);
+    } else if (f.type === 'auto') {
+      const e = document.createElement('div'); e.className = 'auto'; e.style.fontSize = '17px'; e.style.fontWeight = 'bold'; w.appendChild(e);
+    } else { const t = document.createElement('textarea'); t.rows = 3; t.onchange = () => { ans[f.key] = t.value; }; w.appendChild(t); }
   }
-  $('thumbs').innerHTML = ''; go('rec');
+  changed(); $('thumbs').innerHTML = ''; go('rec');
 }
 async function reduce(blob, max = 2000) {
   const bmp = await createImageBitmap(blob); const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
@@ -166,9 +226,11 @@ async function addPhoto(blob, kind, recordId) {
   await put('photos', row); return { row, small };
 }
 async function saveRecord() {
-  for (const f of FORM.fields) if (f.must && !S.draft.answers[f.key]) { alert('Please fill: ' + f.label); return; }
+  const F = S.form || FORM;
+  for (const f of F.fields) if (f.must && !S.draft.answers[f.key]) { alert('Please fill: ' + f.label); return; }
   const d = S.draft; const payload = JSON.stringify({ id: d.id, form: d.form, form_version: d.form_version, answers: d.answers, photos: d.photos, geometry: d.geometry, auto: d.auto });
-  await put('records', { id: d.id, payload, sha: await sha256(payload), at: d.auto.time_utc, title: (d.answers.pit || d.geometry && d.geometry.type || 'Record') + ' · ' + (d.answers.kind || ''), n_photos: d.photos.length, synced: false });
+  await put('records', { id: d.id, payload, sha: await sha256(payload), at: d.auto.time_utc, title: F.title(d.answers, d), n_photos: d.photos.length, synced: false });
+  const kept = {}; for (const f of F.fields) if (f.kept) kept[f.key] = d.answers[f.key]; await put('kv', kept, 'kept_' + F.id);
   S.draft = null; go('home');
 }
 async function showRecs() {
@@ -187,6 +249,59 @@ function skDraw() { const c = $('sk'), g = c.getContext('2d'); g.fillStyle = '#f
 function skInit() { const c = $('sk'); const xy = (e) => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * c.width / r.width, (e.clientY - r.top) * c.height / r.height]; };
   c.onpointerdown = (e) => { sk.cur = [xy(e)]; sk.strokes.push(sk.cur); c.setPointerCapture(e.pointerId); };
   c.onpointermove = (e) => { if (sk.cur) { sk.cur.push(xy(e)); skDraw(); } }; c.onpointerup = () => { sk.cur = null; }; }
+
+// ---------- daily top plan: a drawing with colors, labels picked from the day's records, and levels ----------
+const PL = { items: [], cur: null, tool: 'pen', color: '#3a3a3a', bg: 'white', photo: null, area: 'A', recs: [] };
+const PL_COL = { L: '#c0392b', F: '#1e7a3c', W: '#1e7a3c', B: '#1f4fa8' };
+function plHeader(g, W) {
+  const today = times().ub.slice(0, 10); const bs = PL.recs.filter((r) => r.form === 'basket' && r.answers.area === PL.area && r.auto.time_ub.slice(0, 10) === today).map((r) => r.answers.number).sort((a, b) => a - b);
+  const us = PL.recs.filter((r) => r.form === 'unit' && r.answers.area === PL.area && r.auto.time_ub.slice(0, 10) === today);
+  g.fillStyle = '#fff'; g.fillRect(0, 0, W, 92); g.strokeStyle = '#1c2733'; g.lineWidth = 1.5; g.strokeRect(0.5, 0.5, W - 1, 92);
+  g.fillStyle = '#1c2733'; g.font = 'bold 20px Arial'; g.fillText('ZBK · Daily top plan · Area ' + PL.area, 12, 26);
+  g.font = '16px Arial'; g.fillText('Date: ' + today + '    First basket: ' + (bs[0] || '-') + '    Last basket: ' + (bs[bs.length - 1] || '-') + '    Supervisor: ' + S.name, 12, 52);
+  g.fillText('New units today: ' + (us.map((r) => r.answers.number + ' (' + synUnit(r.answers) + (r.answers.square ? ', sq. ' + r.answers.square : '') + ')').join(',  ') || 'none'), 12, 78);
+  g.font = 'bold 18px Arial'; g.fillText('N ↑   1:50', W - 120, 26);
+}
+function plDraw() {
+  const c = $('pl'), g = c.getContext('2d'), W = c.width, H = c.height; g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
+  if (PL.bg === 'photo' && PL.photo) { const k = Math.min(W / PL.photo.width, (H - 92) / PL.photo.height); g.globalAlpha = 0.75; g.drawImage(PL.photo, (W - PL.photo.width * k) / 2, 92, PL.photo.width * k, PL.photo.height * k); g.globalAlpha = 1; }
+  if (PL.bg === 'mm') { for (let x = 0; x <= W; x += 10) { g.strokeStyle = x % 100 ? '#f3d9cf' : '#e0a58f'; g.lineWidth = x % 100 ? 0.5 : 1; g.beginPath(); g.moveTo(x, 92); g.lineTo(x, H); g.stroke(); } for (let y = 100; y <= H; y += 10) { g.strokeStyle = y % 100 ? '#f3d9cf' : '#e0a58f'; g.lineWidth = y % 100 ? 0.5 : 1; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); } }
+  g.strokeStyle = '#1c2733'; g.lineWidth = 1.5; for (let x = 100; x < W; x += 300) for (let y = 200; y < H; y += 300) { g.beginPath(); g.moveTo(x - 8, y); g.lineTo(x + 8, y); g.moveTo(x, y - 8); g.lineTo(x, y + 8); g.stroke(); }
+  g.lineJoin = g.lineCap = 'round';
+  for (const it of PL.items) {
+    if (it.t === 's') { g.strokeStyle = it.color; g.lineWidth = it.w; g.globalAlpha = it.color === '#f2c400' ? 0.55 : 1; g.beginPath(); it.pts.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.stroke(); g.globalAlpha = 1; }
+    else { g.font = 'bold 19px Arial'; g.fillStyle = it.color; if (it.t === 'v') { g.fillRect(it.x - 3, it.y - 3, 6, 6); g.fillText(it.text, it.x + 7, it.y + 6); } else g.fillText(it.text, it.x, it.y); }
+  }
+  plHeader(g, W);
+}
+async function plOpen() {
+  PL.recs = await parsedRecs(); PL.items = (await get('kv', 'plan_' + PL.area + '_' + times().ub.slice(0, 10))) || [];
+  const sel = $('plLabel'); const us = unitsOf(PL.recs, PL.area).map((r) => synUnit(r.answers)); const bs = PL.recs.filter((r) => r.form === 'basket' && r.answers.area === PL.area).map((r) => 'B27' + PL.area + r.answers.number);
+  sel.innerHTML = us.concat(bs).map((o) => '<option>' + o + '</option>').join('') || '<option value="">no units or baskets in this area yet</option>';
+  plDraw(); go('plan');
+}
+const plStore = () => put('kv', PL.items, 'plan_' + PL.area + '_' + times().ub.slice(0, 10));
+function plInit() {
+  const c = $('pl'); const xy = (e) => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * c.width / r.width, (e.clientY - r.top) * c.height / r.height]; };
+  c.onpointerdown = (e) => { const [x, y] = xy(e); if (y < 92) return;
+    if (PL.tool === 'pen') { PL.cur = { t: 's', color: PL.color, w: PL.color === '#f2c400' ? 16 : 3, pts: [[x, y]] }; PL.items.push(PL.cur); c.setPointerCapture(e.pointerId); }
+    else if (PL.tool === 'label') { const t = $('plLabel').value; if (!t) return alert('Record a unit or a basket in this area first; labels are picked, not typed.'); PL.items.push({ t: 'l', text: t, color: PL_COL[t[0]] || '#1c2733', x, y }); plDraw(); plStore(); }
+    else if (PL.tool === 'level') { const t = prompt('Level at this point (for example 761.32)'); if (t) { PL.items.push({ t: 'v', text: t, color: '#1f4fa8', x, y }); plDraw(); plStore(); } } };
+  c.onpointermove = (e) => { if (PL.cur) { PL.cur.pts.push(xy(e)); plDraw(); } }; c.onpointerup = () => { if (PL.cur) { PL.cur = null; plStore(); } };
+  document.querySelectorAll('[data-pcol]').forEach((b) => { b.onclick = () => { PL.color = b.dataset.pcol; PL.tool = 'pen'; plTools(); }; });
+  document.querySelectorAll('[data-ptool]').forEach((b) => { b.onclick = () => { PL.tool = b.dataset.ptool; plTools(); }; });
+  $('plArea').innerHTML = AREAS.map((a) => '<option>' + a + '</option>').join(''); $('plArea').onchange = () => { PL.area = $('plArea').value; plOpen(); };
+  $('plBg').onchange = () => { PL.bg = $('plBg').value; if (PL.bg === 'photo' && !PL.photo) $('plFile').click(); plDraw(); };
+  $('plFile').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) { PL.photo = await createImageBitmap(f); plDraw(); } };
+  $('plUndo').onclick = () => { PL.items.pop(); plDraw(); plStore(); };
+  $('plSave').onclick = async () => {
+    const blob = await new Promise((r) => $('pl').toBlob(r, 'image/jpeg', 0.9)); const id = uuid(); const { row } = await addPhoto(blob, 'sketch', id);
+    const ans = { area: PL.area, date: times().ub.slice(0, 10), labels: PL.items.filter((i) => i.t === 'l').map((i) => i.text), levels: PL.items.filter((i) => i.t === 'v').length, strokes: PL.items.filter((i) => i.t === 's').length };
+    const payload = JSON.stringify({ id, form: 'plan', form_version: 1, answers: ans, photos: [row.id], geometry: null, auto: autoFields(), drawing: PL.items });
+    await put('records', { id, payload, sha: await sha256(payload), at: new Date().toISOString(), title: FORMS.plan.title(ans), n_photos: 1, synced: false });
+    alert('Saved as a record. The drawing stays open for today and can be continued.'); go('home'); };
+}
+function plTools() { document.querySelectorAll('[data-ptool],[data-pcol]').forEach((b) => { b.style.background = (b.dataset.ptool && b.dataset.ptool === PL.tool && PL.tool !== 'pen') || (b.dataset.pcol && PL.tool === 'pen' && b.dataset.pcol === PL.color) ? '#cfe0ec' : '#fff'; }); }
 
 // ---------- map: two offline layers read from the device, a slider between them ----------
 let map, meMarker, mapCentered = false, walkLine, recLayer; const layers = {};
@@ -411,7 +526,7 @@ async function wipe() {
   if (S.name) ready();
   $('saveName').onclick = async () => { const n = $('name').value.trim(); if (!n) return; S.name = n; await put('kv', n, 'name'); ready(); };
   document.querySelectorAll('[data-go]').forEach((b) => { b.onclick = () => { if (S.name) go(b.dataset.go); }; });
-  $('newRec').onclick = () => newRecord(null); $('saveRec').onclick = saveRecord; $('cancelRec').onclick = () => { S.draft = null; go('home'); };
+  $('newRec').onclick = () => go('pick'); document.querySelectorAll('[data-form]').forEach((b) => { b.onclick = () => (b.dataset.form === 'plan' ? plOpen() : newRecord(null, b.dataset.form)); }); plInit(); plTools(); $('saveRec').onclick = saveRecord; $('cancelRec').onclick = () => { S.draft = null; go('home'); };
   $('addPhoto').onclick = () => $('cam').click();
   $('cam').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; const sp = await space(); if (sp.quota && sp.free < f.size * 3 + 5e7) return alert('Not enough space left for this photo. Free space on the phone first.');
     const { row, small } = await addPhoto(f, 'camera', S.draft.id); S.draft.photos.push(row.id); const im = document.createElement('img'); im.src = URL.createObjectURL(small); $('thumbs').appendChild(im); };
