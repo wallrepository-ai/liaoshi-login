@@ -21,7 +21,7 @@ h4{margin:16px 0 4px;font-size:13px;color:#27455c;text-transform:uppercase;lette
 .ok{color:#2e7032;font-weight:bold}.warn{color:#b5532a;font-weight:bold}.sm{font-size:13px;color:#56677a;line-height:1.4}
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c2733;background:#fff;z-index:2000}nav div{flex:1;text-align:center;padding:14px 0;font-size:13px}nav .on{font-weight:bold;background:#e9eef2}
 .pg{height:10px;background:#d6dde3;border-radius:5px;overflow:hidden;margin:4px 0 9px}.pg i{display:block;height:100%;width:0;background:#2e7032}
-#map{height:40vh;border:1px solid #8796a5;border-radius:8px}#sk{border:1.5px solid #8796a5;border-radius:8px;background:#fff;touch-action:none;width:100%}
+#map{height:56vh;background:#fff;border:1px solid #8796a5;border-radius:8px}#sk{border:1.5px solid #8796a5;border-radius:8px;background:#fff;touch-action:none;width:100%}
 .thumbs img{width:64px;height:64px;object-fit:cover;border-radius:6px;margin:4px 4px 0 0}
 #log{white-space:pre-wrap;font-size:12px;background:#fff;border:1px solid #d6dde3;border-radius:8px;padding:8px;max-height:40vh;overflow:auto}
 #recTitle{position:sticky;top:0;z-index:1500;background:#27455c;color:#fff;padding:9px 12px;margin:-10px -12px 8px;font-size:17px}#recTitle .sm{color:#d5dee6}
@@ -29,23 +29,38 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
 .tb{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0;align-items:center}.tb button{width:auto;margin:0}.sv{background:#b5532a;color:#fff;border-color:#b5532a}
 .cb{width:38px!important;height:38px;padding:0;border-radius:19px}details{margin:8px 0;border:1px solid #d6dde3;border-radius:8px;padding:6px 10px;background:#fff}summary{font-weight:bold;padding:6px 0}
 .th{position:relative;display:inline-block}.th b{position:absolute;right:0;top:0;background:#b5532a;color:#fff;border-radius:12px;width:24px;height:24px;text-align:center;line-height:24px}
+.ml{white-space:nowrap;font:13px Arial;text-shadow:0 0 3px #fff,0 0 3px #fff;width:auto!important;height:auto!important}
 .tl{position:absolute;left:3px;top:2px;font-size:9px;color:#000a}
 </style></head><body>
 <div id="busy" style="display:none;position:fixed;top:0;left:0;right:0;z-index:3000;background:#b5532a;color:#fff;padding:16px 14px;font-weight:bold;font-size:18px;text-align:center;line-height:1.35"><span id="busyT"></span></div>
 <div id="top"><span><span id="back" style="visibility:hidden;border:1.5px solid #fff;border-radius:8px;padding:3px 10px;margin-right:10px">‹ Back</span>ZBK FieldBook · trial</span><span id="who"></span></div>
-<div id="st"><span id="stNet">trial-11</span><span id="stGps">GPS: searching</span><span id="stClock"></span></div>
+<div id="st"><span id="stNet">trial-12</span><span id="stGps">GPS: searching</span><span id="stClock"></span></div>
 <main>
 <section class="scr on" id="s-home">
   <div id="setup"><label>Your name (once)</label><input type="text" id="name" placeholder="Name"><button id="saveName">Start</button></div>
   <div id="home2" style="display:none">
   <button class="p" id="newRec">+ New record</button>
   <button id="resume" style="display:none;border-color:#b5532a"></button>
-  <div id="map"></div>
+  <div class="grid g3"><div><label>Drawing of area</label><select id="plArea"></select></div><div><label>Label to place</label><select id="plLabel"></select></div><div><label>Orthophoto or map drawing</label><button id="plBg" style="margin:0;padding:10px">Import picture…</button></div></div>
+  <input type="file" id="plFile" accept="image/*,.jgw,.pgw,.wld,.tfw,.jpgw,.pngw" multiple style="display:none">
+  <div class="tb">
+    <button style="width:auto;margin:0;padding:9px 12px" data-ptool="move">✋ Move map</button>
+    <button style="width:auto;margin:0;padding:9px 12px" data-ptool="pen">Pen</button><button style="width:auto;margin:0;padding:9px 12px" data-ptool="line">Straight line</button><button style="width:auto;margin:0;padding:9px 12px" data-ptool="poly">Shape</button><button style="width:auto;margin:0;padding:9px 12px" id="plClose" class="sv">Close shape</button>
+    <button style="width:auto;margin:0;padding:9px 12px" data-ptool="fill">Fill</button><button style="width:auto;margin:0;padding:9px 12px" data-ptool="label">Label</button><button style="width:auto;margin:0;padding:9px 12px" data-ptool="level">Level</button>
+    <button style="width:auto;margin:0;padding:9px 12px" data-ptool="edit">Edit / drag</button><button style="width:auto;margin:0;padding:9px 12px" data-ptool="erase">Erase</button><button style="width:auto;margin:0;padding:9px 12px" id="plUndo">Undo</button>
+    <button style="width:auto;margin:0;padding:9px 12px" id="plSnip">Snippet</button><button style="width:auto;margin:0;padding:9px 12px" id="plSave" class="sv">Save daily plan</button>
+  </div>
+  <div class="tb"><button class="cb" data-pcol="#3a3a3a" style="background:#3a3a3a"></button><button class="cb" data-pcol="#1e7a3c" style="background:#1e7a3c"></button><button class="cb" data-pcol="#c0392b" style="background:#c0392b"></button><button class="cb" data-pcol="#1f4fa8" style="background:#1f4fa8"></button><button class="cb" data-pcol="#f2c400" style="background:#f2c400"></button><button class="cb" data-pcol="#e67e22" style="background:#e67e22"></button><span id="plLayers"></span></div>
+  <div class="sm warn" id="plMsg"></div>
+  <div class="auto" id="plHdr" style="margin-bottom:6px"></div>
+  <div id="mapWrap"><div id="map"></div></div>
   <div class="grid g3"><button id="gPoint">Point</button><button id="gLine">Line</button><button id="gArea">Area</button></div>
   <div class="sm" id="gMsg">Point marks where you stand. Press Line or Area, walk it, press End. The app then asks what it is.</div>
+  <div class="sm">Drawing: choose a tool and draw on the map; "Move map" gives the map back to your finger (with a pen, the finger always moves the map). Shape: touch the corners, then "Close shape"; the app asks what it is and opens its form.</div>
   <details><summary>Map layers</summary>
   <div class="grid"><div><label>Base</label><select id="baseSel"></select></div><div><label>Over it</label><select id="overSel"></select></div></div>
   <label>Upper layer shows through at <span id="opV">50</span>% (slide to fade it)</label><input type="range" id="op" min="0" max="100" value="50" style="width:100%">
+  <label>Imported orthophoto shows at (slide to fade it)</label><input type="range" id="orthoOp" min="0" max="100" value="90" style="width:100%">
   </details>
   <details><summary>On this device</summary>
   <div class="li"><span>Records</span><b id="cRec">0</b></div><div class="li"><span>Photos</span><b id="cPho">0</b></div>
@@ -79,9 +94,10 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
   <div class="auto" id="autoBox"></div>
   <div id="formBox"></div>
   <h4>Photos, sketch, place</h4>
-  <div class="grid"><button id="addPhoto">Photo</button><button id="addSketch">Sketch</button><button id="recPoint">Point here (GPS)</button><button id="recShape">Shape on the plan</button></div>
+  <div class="grid"><button id="addPhoto">Photo</button><button id="addSketch">Sketch</button><button id="recPoint">Point here (GPS)</button><button id="recShape">Shape on the map</button></div>
   <input type="file" id="cam" accept="image/*" capture="environment" style="display:none">
   <div class="thumbs" id="thumbs"></div>
+  <h4>Associated with</h4><div id="assocBox"></div><button id="assocAdd">Associate with…</button>
   <button class="p" id="saveRec">Save record</button><button id="cancelRec">Leave without saving</button>
   <div class="sm">What you fill in is kept as you go: if the app closes, Home offers to continue this record.</div>
 </section>
@@ -96,20 +112,20 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
   <canvas id="sk" width="900" height="1100"></canvas>
 </section>
 <section class="scr" id="s-recs"><h4>My records</h4><div id="recGroups"></div><div id="recList"></div></section>
-<section class="scr" id="s-plan">
-  <div class="grid g3"><div><label>Area</label><select id="plArea"></select></div><div><label>Label to place</label><select id="plLabel"></select></div><div><label>Background</label><button id="plBg" style="margin:0;padding:10px">Choose picture…</button></div></div>
-  <input type="file" id="plFile" accept="image/*" style="display:none">
-  <div class="tb">
-    <button style="width:auto;margin:0;padding:9px 12px" data-ptool="hand">✋ Move</button><button style="width:auto;margin:0;padding:9px 12px" id="plIn">＋</button><button style="width:auto;margin:0;padding:9px 12px" id="plOut">－</button>
-    <button style="width:auto;margin:0;padding:9px 12px" data-ptool="pen">Pen</button><button style="width:auto;margin:0;padding:9px 12px" data-ptool="line">Straight line</button><button style="width:auto;margin:0;padding:9px 12px" data-ptool="poly">Shape</button><button style="width:auto;margin:0;padding:9px 12px" id="plClose" class="sv">Close shape</button>
-    <button style="width:auto;margin:0;padding:9px 12px" data-ptool="fill">Fill</button><button style="width:auto;margin:0;padding:9px 12px" data-ptool="label">Label</button><button style="width:auto;margin:0;padding:9px 12px" data-ptool="level">Level</button>
-    <button style="width:auto;margin:0;padding:9px 12px" data-ptool="edit">Edit / drag</button><button style="width:auto;margin:0;padding:9px 12px" data-ptool="erase">Erase</button><button style="width:auto;margin:0;padding:9px 12px" id="plUndo">Undo</button>
-    <button style="width:auto;margin:0;padding:9px 12px" id="plSnip">Snippet</button><button style="width:auto;margin:0;padding:9px 12px" id="plSave" class="sv">Save plan</button>
-  </div>
-  <div class="tb"><button class="cb" data-pcol="#3a3a3a" style="background:#3a3a3a"></button><button class="cb" data-pcol="#1e7a3c" style="background:#1e7a3c"></button><button class="cb" data-pcol="#c0392b" style="background:#c0392b"></button><button class="cb" data-pcol="#1f4fa8" style="background:#1f4fa8"></button><button class="cb" data-pcol="#f2c400" style="background:#f2c400"></button><button class="cb" data-pcol="#e67e22" style="background:#e67e22"></button><span id="plLayers"></span></div>
-  <div class="sm" id="plMsg"></div>
-  <canvas id="pl" style="border:1.5px solid #8796a5;border-radius:8px;background:#fff;touch-action:none;width:100%;display:block"></canvas>
-  <div class="sm">Shape: touch the corners one after the other, then "Close shape"; the app asks what it is and opens its form. Edit / drag: move a corner, a label, a level or a line. With a pen, the finger moves the sheet. The plan is kept by itself and continues from the day before.</div>
+<section class="scr" id="s-assoc">
+  <h4>Associate this record with…</h4>
+  <div id="assocForms"></div><div id="assocAreas"></div>
+  <input type="text" id="assocQ" placeholder="Search: number, type, word">
+  <div id="assocList"></div>
+  <button class="p" id="assocDone">Done</button>
+</section>
+<section class="scr" id="s-fix">
+  <h4>Request a fix or a change to the app</h4>
+  <textarea id="fixText" rows="5" placeholder="What does not work, or what should change? Say on which screen."></textarea>
+  <button class="p" id="fixSend">Send request</button>
+  <div class="sm" id="fixMsg"></div>
+  <div class="sm">Every request is read by the developer. A simple one that he and the owner both agree on is built into a new version; anything larger is discussed first.</div>
+  <h4>Requests from this device</h4><div id="fixList"></div>
 </section>
 <section class="scr" id="s-sync">
   <button class="p" id="syncNow">Sync now</button>
@@ -142,6 +158,6 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
   <h4>Reset</h4><button id="wipe">Delete everything on this device (proof only)</button>
 </section>
 </main>
-<nav><div data-go="home" class="on">Home / Map</div><div data-go="recs">Records</div><div data-go="plan">Plan</div><div data-go="sync">Sync</div><div data-go="proof">Proof</div></nav>
+<nav><div data-go="home" class="on">Home / Map</div><div data-go="recs">Records</div><div data-go="fix">Request a fix</div><div data-go="sync">Sync</div><div data-go="proof">Proof</div></nav>
 <script src="leaflet.js"></script><script src="app.js"></script>
 </body></html>
