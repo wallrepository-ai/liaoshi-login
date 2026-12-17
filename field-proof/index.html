@@ -35,7 +35,7 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
 </style></head><body>
 <div id="busy" style="display:none;position:fixed;top:0;left:0;right:0;z-index:3000;background:#b5532a;color:#fff;padding:16px 14px;font-weight:bold;font-size:18px;text-align:center;line-height:1.35"><span id="busyT"></span></div>
 <div id="top"><span><span id="back" style="visibility:hidden;border:1.5px solid #fff;border-radius:8px;padding:3px 10px;margin-right:10px">‹ Back</span>ZBK FieldBook · trial</span><span id="who"></span></div>
-<div id="st"><span id="stNet">trial-17</span><span id="stGps">GPS: searching</span><span id="stClock"></span></div>
+<div id="st"><span id="stNet">trial-18</span><span id="stGps">GPS: searching</span><span id="stClock"></span></div>
 <main>
 <section class="scr" id="s-sign">
   <h4>Sign in</h4>
@@ -55,8 +55,8 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
   <button class="p" id="newRec">+ New record</button>
   <button id="resume" style="display:none;border-color:#b5532a"></button>
   <button id="mxOpen">Harris matrix</button>
-  <div class="grid g3"><div><label>Drawing of area</label><select id="plArea"></select></div><div><label>Label to place</label><select id="plLabel"></select></div><div><label>Orthophoto or map drawing</label><button id="plBg" style="margin:0;padding:10px">Import picture…</button></div></div>
-  <input type="file" id="plFile" accept="image/*,.jgw,.pgw,.wld,.tfw,.jpgw,.pngw" multiple style="display:none">
+  <div class="grid g3"><div><label>Drawing of area</label><select id="plArea"></select></div><div><label>Label to place</label><select id="plLabel"></select></div><div><label>Orthophoto or map drawing</label><button id="plBg" style="margin:0;padding:10px">Import GeoTIFF or picture…</button></div></div>
+  <input type="file" id="plFile" accept="image/*,.tif,.tiff,.jgw,.pgw,.wld,.tfw,.jpgw,.pngw" multiple style="display:none">
   <div class="tb">
     <button style="width:auto;margin:0;padding:9px 12px" data-ptool="move">✋ Move map</button>
     <button style="width:auto;margin:0;padding:9px 12px" data-ptool="pen">Pen</button><button style="width:auto;margin:0;padding:9px 12px" data-ptool="line">Straight line</button><button style="width:auto;margin:0;padding:9px 12px" data-ptool="poly">Shape</button><button style="width:auto;margin:0;padding:9px 12px" id="plClose" class="sv">Close shape</button>

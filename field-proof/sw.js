@@ -1,6 +1,6 @@
 // Service worker of the field proof: keeps the app's own files on the device so that it opens with no network.
-const VERSION = 'trial-17';
-const FILES = ['./', './index.html', './app.js', './leaflet.js', './leaflet.css', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
+const VERSION = 'trial-18';
+const FILES = ['./', './index.html', './app.js', './leaflet.js', './geotiff.js', './leaflet.css', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
 });

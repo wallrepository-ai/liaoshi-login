@@ -5,7 +5,7 @@
 // Owner's rule (2026-12-15): the app never tests whether there is a network. It touches the network only when the
 // user presses Sync now or sends the report.
 'use strict';
-const APP_VERSION = 'trial-17';
+const APP_VERSION = 'trial-18';
 const API = 'https://mzjfnyjparfdeiohlxoa.supabase.co/functions/v1/zad-proof';
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -639,16 +639,54 @@ function utmToLatLon(E, N, zone) {
 }
 // Import an orthophoto or a map drawing as a picture (JPG or PNG). With its world file (.jgw, .pgw, .wld) chosen together
 // with it, the picture sits at its true place; without one it is laid at the middle of the map at a width typed in meters.
+// A picture is laid on the map by three of its corners (top left, top right, bottom left, as latitude and longitude).
+// The grid of a projection such as UTM is slightly turned against true north, so the picture is turned to match
+// before it is stored; laid square it would be off by decimeters at its edges.
+async function warpToBounds(src, sw, sh, tl, tr, bl) {
+  const br = [tr[0] + bl[0] - tl[0], tr[1] + bl[1] - tl[1]], cs = [tl, tr, bl, br]; const S = Math.min(...cs.map((p) => p[0])), N = Math.max(...cs.map((p) => p[0])), Wn = Math.min(...cs.map((p) => p[1])), E = Math.max(...cs.map((p) => p[1]));
+  const mLat = 111200, mLon = 111320 * Math.cos((S + N) / 2 * Math.PI / 180); const pxm = Math.hypot((tr[1] - tl[1]) * mLon, (tr[0] - tl[0]) * mLat) / sw; let k = 1 / pxm; const X = (p) => (p[1] - Wn) * mLon * k, Y = (p) => (N - p[0]) * mLat * k;
+  let W2 = Math.ceil(X([0, E])), H2 = Math.ceil(Y([S, 0])); if (Math.max(W2, H2) > 4096) { k *= 4096 / Math.max(W2, H2); W2 = Math.ceil(X([0, E])); H2 = Math.ceil(Y([S, 0])); }
+  const c = document.createElement('canvas'); c.width = Math.max(1, W2); c.height = Math.max(1, H2); const g = c.getContext('2d'); g.imageSmoothingQuality = 'high';
+  g.setTransform((X(tr) - X(tl)) / sw, (Y(tr) - Y(tl)) / sw, (X(bl) - X(tl)) / sh, (Y(bl) - Y(tl)) / sh, X(tl), Y(tl)); g.drawImage(src, 0, 0);
+  const blob = await new Promise((r) => c.toBlob((b) => (b ? r(b) : c.toBlob(r, 'image/png')), 'image/webp', 0.9));
+  return { blob, bounds: [[S, Wn], [N, E]], turned: Math.atan2((tr[0] - tl[0]) * mLat, (tr[1] - tl[1]) * mLon) * 180 / Math.PI };
+}
+// A GeoTIFF read directly (trial 18), with the open library geotiff.js kept inside the app. The file's own
+// georeferencing places it; the picture is read at reduced size (the file's overviews are used when it has them).
+const loadScript = (src) => new Promise((res, rej) => { if (window.GeoTIFF) return res(); const e = document.createElement('script'); e.src = src; e.onload = res; e.onerror = () => rej(new Error('the GeoTIFF reader did not load')); document.head.appendChild(e); });
+const mercToLatLon = (x, y) => [(2 * Math.atan(Math.exp(y / 6378137)) - Math.PI / 2) * 180 / Math.PI, x / 6378137 * 180 / Math.PI];
+async function tiffImport(file) {
+  $('plMsg').textContent = 'Reading the GeoTIFF "' + file.name + '" (' + mb(file.size) + '). A large file takes a while…'; await loadScript('geotiff.js');
+  const tiff = await GeoTIFF.fromBlob(file); const im = await tiff.getImage(); const W = im.getWidth(), H = im.getHeight(), keys = im.getGeoKeys() || {};
+  let bb; try { bb = im.getBoundingBox(); } catch (e) { bb = null; } if (!bb) throw new Error('this TIFF carries no georeferencing; save it as JPG with a world file, or import it and type its width');
+  const epsg = keys.ProjectedCSTypeGeoKey || keys.GeographicTypeGeoKey || 0; let conv, crs;
+  if (keys.GeographicTypeGeoKey && !keys.ProjectedCSTypeGeoKey || (Math.abs(bb[0]) <= 180 && Math.abs(bb[3]) <= 90)) { conv = (x, y) => [y, x]; crs = 'degrees' + (epsg ? ' (EPSG ' + epsg + ')' : ''); }
+  else if (epsg >= 32601 && epsg <= 32660) { conv = (x, y) => utmToLatLon(x, y, epsg - 32600); crs = 'UTM zone ' + (epsg - 32600) + ' north'; }
+  else if (epsg === 3857 || epsg === 900913) { conv = mercToLatLon; crs = 'web mercator'; }
+  else if (epsg >= 32701 && epsg <= 32760) throw new Error('a southern UTM zone is not supported');
+  else { const zone = Number(prompt('The GeoTIFF is in meters but does not name a known system' + (epsg ? ' (EPSG ' + epsg + ')' : '') + '. If it is UTM north, which zone? (ZBK on the Kherlen: 49)', '49')); if (!zone) throw new Error('the coordinate system is not known'); conv = (x, y) => utmToLatLon(x, y, zone); crs = 'UTM zone ' + zone + ' north (typed)'; }
+  const k = Math.min(1, 4096 / Math.max(W, H)), tw = Math.max(1, Math.round(W * k)), th = Math.max(1, Math.round(H * k)), spp = im.getSamplesPerPixel(), bits = im.getBitsPerSample();
+  const samples = spp >= 3 ? [0, 1, 2] : [0]; const data = await tiff.readRasters({ width: tw, height: th, samples, interleave: true, resampleMethod: 'bilinear' });
+  let lo = 0, hi = 255; if (bits > 8 || data instanceof Float32Array || data instanceof Float64Array) { lo = Infinity; hi = -Infinity; for (let i = 0; i < data.length; i += 7) { const v = data[i]; if (v < lo) lo = v; if (v > hi) hi = v; } if (hi <= lo) hi = lo + 1; }
+  const cv = document.createElement('canvas'); cv.width = tw; cv.height = th; const g = cv.getContext('2d'), id = g.createImageData(tw, th), n = samples.length, sc = 255 / (hi - lo);
+  for (let i = 0, j = 0; i < tw * th; i++, j += 4) { const r = (data[i * n] - lo) * sc; id.data[j] = r; id.data[j + 1] = n === 3 ? (data[i * n + 1] - lo) * sc : r; id.data[j + 2] = n === 3 ? (data[i * n + 2] - lo) * sc : r; id.data[j + 3] = 255; }
+  g.putImageData(id, 0, 0); const wp = await warpToBounds(cv, tw, th, conv(bb[0], bb[3]), conv(bb[2], bb[3]), conv(bb[0], bb[1])); const blob = wp.blob, bounds = wp.bounds;
+  return { blob, bounds, note: 'GeoTIFF, ' + crs + ', ' + W + ' x ' + H + ' pixels' + (k < 1 ? ' shown at ' + tw + ' x ' + th : '') };
+}
 async function orthoImport(files) {
+  const tif = files.find((f) => /\.tiff?$/i.test(f.name) || f.type === 'image/tiff');
+  if (tif) { try { const t = await tiffImport(tif); const o = { id: uuid(), name: tif.name, bounds: t.bounds, blob: t.blob, placed: 'by its own georeferencing (' + t.note + ')' }; const list = (await get('kv', 'orthos')) || []; list.push(o); await put('kv', list, 'orthos'); await orthoShow(o); PL.show.ortho = true; plTools(); plRender(); map.fitBounds(o.bounds); $('plMsg').textContent = 'GeoTIFF "' + tif.name + '" is on the map at its true place: ' + t.note + '. It stays on this device.'; }
+    catch (e) { $('plMsg').textContent = 'The GeoTIFF was not imported: ' + e.message + '.'; } return; }
   const img = files.find((f) => /^image\//.test(f.type) || /\.(jpe?g|png|webp)$/i.test(f.name)); const wf = files.find((f) => /\.(jgw|pgw|wld|jpgw|pngw|tfw)$/i.test(f.name));
-  if (!img) return alert('Choose a picture (JPG or PNG). A GeoTIFF must first be saved as JPG with its world file.');
-  const bmp0 = await createImageBitmap(img); const W = bmp0.width, H = bmp0.height; bmp0.close(); let bounds;
+  if (!img) return alert('Choose a GeoTIFF, or a picture (JPG or PNG) together with its world file.');
+  const small = await reduce(img, 4096); const bmp0 = await createImageBitmap(img); const W = bmp0.width, H = bmp0.height; bmp0.close(); const bmp = await createImageBitmap(small); let tl, tr, bl;
   if (wf) { const v = (await wf.text()).trim().split(/\s+/).map(Number); if (v.length < 6 || v.some(isNaN)) return alert('The world file could not be read.');
-    const [A, , , E, C, F] = v; const x0 = C - A / 2, y0 = F - E / 2, x1 = x0 + A * W, y1 = y0 + E * H;
-    if (Math.abs(C) <= 180 && Math.abs(F) <= 90) bounds = [[Math.min(y0, y1), Math.min(x0, x1)], [Math.max(y0, y1), Math.max(x0, x1)]];
-    else { const zone = Number(prompt('The world file is in meters (UTM). Which UTM zone? (ZBK on the Kherlen: 49)', '49')) || 49; const p = utmToLatLon(x0, y1, zone), q = utmToLatLon(x1, y0, zone); bounds = [[Math.min(p[0], q[0]), Math.min(p[1], q[1])], [Math.max(p[0], q[0]), Math.max(p[1], q[1])]]; } }
-  else { const wm = Number(prompt('No world file was chosen with the picture, so it is laid at the middle of the map.\nHow many meters wide is the ground it shows?', '50')) || 50; const c = map.getCenter(), hm = wm * H / W, dLat = hm / 2 / 110540, dLon = wm / 2 / (111320 * Math.cos(c.lat * Math.PI / 180)); bounds = [[c.lat - dLat, c.lng - dLon], [c.lat + dLat, c.lng + dLon]]; }
-  const blob = await reduce(img, 4096); const o = { id: uuid(), name: img.name, bounds, blob, placed: wf ? 'world file' : 'by hand' };
+    const [A, D, B, E, C, F] = v; const at = (col, row) => [A * col + B * row + C - (A + B) / 2, D * col + E * row + F - (D + E) / 2]; let conv;
+    if (Math.abs(C) <= 180 && Math.abs(F) <= 90) conv = (p) => [p[1], p[0]];
+    else { const zone = Number(prompt('The world file is in meters (UTM). Which UTM zone? (ZBK on the Kherlen: 49)', '49')) || 49; conv = (p) => utmToLatLon(p[0], p[1], zone); }
+    tl = conv(at(0, 0)); tr = conv(at(W, 0)); bl = conv(at(0, H)); }
+  else { const wm = Number(prompt('No world file was chosen with the picture, so it is laid at the middle of the map.\nHow many meters wide is the ground it shows?', '50')) || 50; const c = map.getCenter(), hm = wm * H / W, dLat = hm / 2 / 111200, dLon = wm / 2 / (111320 * Math.cos(c.lat * Math.PI / 180)); tl = [c.lat + dLat, c.lng - dLon]; tr = [c.lat + dLat, c.lng + dLon]; bl = [c.lat - dLat, c.lng - dLon]; }
+  const wp = await warpToBounds(bmp, bmp.width, bmp.height, tl, tr, bl); const bounds = wp.bounds; const o = { id: uuid(), name: img.name, bounds, blob: wp.blob, placed: wf ? 'world file' : 'by hand' };
   const list = (await get('kv', 'orthos')) || []; list.push(o); await put('kv', list, 'orthos'); await orthoShow(o); PL.show.ortho = true; plTools(); plRender(); map.fitBounds(bounds);
   $('plMsg').textContent = 'Picture "' + img.name + '" is on the map (' + o.placed + '). It stays on this device.';
 }
