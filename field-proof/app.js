@@ -5,7 +5,7 @@
 // Owner's rule (2026-12-15): the app never tests whether there is a network. It touches the network only when the
 // user presses Sync now or sends the report.
 'use strict';
-const APP_VERSION = 'trial-20';
+const APP_VERSION = 'trial-21';
 const API = 'https://mzjfnyjparfdeiohlxoa.supabase.co/functions/v1/zad-proof';
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -498,12 +498,14 @@ async function assocList() {
 }
 // ---------- request a fix: written in the app, sent by the user's press, read and answered by the developer ----------
 async function fixShow() {
+  if (!$('fixEmail').value) $('fixEmail').value = (await get('kv', 'fix_email')) || '';
   const list = (await get('kv', 'fix_requests')) || []; const box = $('fixList'); box.innerHTML = list.length ? '' : '<div class="sm">No requests yet.</div>';
   for (const r of [...list].reverse()) box.insertAdjacentHTML('beforeend', '<div class="li"><span>' + r.text.replace(/</g, '&lt;') + '<br><span class="sm">' + r.at.slice(0, 16).replace('T', ' ') + ' UTC · ' + r.app + '</span></span><span class="' + (r.sent ? 'ok' : 'warn') + '">' + (r.sent ? 'sent' : 'waiting to be sent') + '</span></div>');
 }
 async function fixSend() {
-  const text = $('fixText').value.trim(); const list = (await get('kv', 'fix_requests')) || [];
-  if (text) { list.push({ id: uuid(), text, at: new Date().toISOString(), app: APP_VERSION, person: S.name, device_type: deviceType(), screen: screen.width + 'x' + screen.height, sent: false }); $('fixText').value = ''; await put('kv', list, 'fix_requests'); }
+  const text = $('fixText').value.trim(); const list = (await get('kv', 'fix_requests')) || []; const email = $('fixEmail').value.trim();
+  if (text && email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return alert('The email address does not look right. Correct it, or leave it empty.');
+  if (text) { await put('kv', email, 'fix_email'); list.push({ id: uuid(), text, email, at: new Date().toISOString(), app: APP_VERSION, person: S.name, device_type: deviceType(), screen: screen.width + 'x' + screen.height, sent: false }); $('fixText').value = ''; await put('kv', list, 'fix_requests'); }
   let n = 0; for (const r of list.filter((x) => !x.sent)) { try { await api('report', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ device: S.device, report: { kind: 'fix_request', ...r } }) }); r.sent = true; n++; } catch (e) { break; } }
   await put('kv', list, 'fix_requests'); $('fixMsg').textContent = list.some((x) => !x.sent) ? 'No connection now. The request is kept on this device; press the button again when there is internet.' : n ? 'Sent. The developer reads it, says whether it is simple, and the owner approves before any change.' : ''; fixShow();
 }

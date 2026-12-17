@@ -35,7 +35,7 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
 </style></head><body>
 <div id="busy" style="display:none;position:fixed;top:0;left:0;right:0;z-index:3000;background:#b5532a;color:#fff;padding:16px 14px;font-weight:bold;font-size:18px;text-align:center;line-height:1.35"><span id="busyT"></span></div>
 <div id="top"><span><span id="back" style="visibility:hidden;border:1.5px solid #fff;border-radius:8px;padding:3px 10px;margin-right:10px">‹ Back</span>ZBK FieldBook · trial</span><span id="who"></span></div>
-<div id="st"><span id="stNet">trial-20</span><span id="stGps">GPS: searching</span><span id="stClock"></span></div>
+<div id="st"><span id="stNet">trial-21</span><span id="stGps">GPS: searching</span><span id="stClock"></span></div>
 <main>
 <section class="scr" id="s-sign">
   <h4>Sign in</h4>
@@ -154,6 +154,7 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
 <section class="scr" id="s-fix">
   <h4>Request a fix or a change to the app</h4>
   <textarea id="fixText" rows="5" placeholder="What does not work, or what should change? Say on which screen."></textarea>
+  <label>Your email, for the answer (kept on this device)</label><input type="text" id="fixEmail" inputmode="email" placeholder="name@example.org">
   <button class="p" id="fixSend">Send request</button>
   <div class="sm" id="fixMsg"></div>
   <div class="sm">Every request is read by the developer. A simple one that he and the owner both agree on is built into a new version; anything larger is discussed first.</div>
