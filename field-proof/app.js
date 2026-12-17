@@ -5,7 +5,7 @@
 // Owner's rule (2026-12-15): the app never tests whether there is a network. It touches the network only when the
 // user presses Sync now or sends the report.
 'use strict';
-const APP_VERSION = 'trial-19';
+const APP_VERSION = 'trial-20';
 const API = 'https://mzjfnyjparfdeiohlxoa.supabase.co/functions/v1/zad-proof';
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -167,7 +167,8 @@ const TOOLS = [
   ['New record', 'Area, Square, Locus, Feature, Basket, Object, Day log, designed forms', 'Team leader, Area manager; Expert and Team member: their own forms', () => go('pick')],
   ['Map and drawing', 'The map with its layers; the daily top plan drawn on it; shapes that open their form', 'Team leader, Area manager', () => go('home')],
   ['Walk a point, line or area', 'Geometry taken by walking with the GPS', 'Everyone who records', () => go('home')],
-  ['Import an orthophoto or map drawing', 'A picture with its world file, laid on the map', 'Team leader, Area manager', () => { go('home'); $('plFile').click(); }],
+  ['Import an orthophoto or map drawing', 'A GeoTIFF, or a picture with its world file, laid on the map at its true place', 'Team leader, Area manager', () => { go('home'); $('plFile').click(); }],
+  ['Team orthophoto folder', 'Look in the folder and take an orthophoto; publish one for the whole team (the daily drone orthophoto)', 'Everyone looks and takes; Admin, Team leader and Area manager publish', () => go('home')],
   ['Harris matrix', 'The stratigraphic sequence of an area, drawn from the relations of its loci and features; contradictions are named', 'Team leader, Area manager', () => go('matrix')],
   ['My records', 'See, open and edit the records of this device, by kind', 'Everyone: their own records. Team leader: all records (not in the trial)', () => go('recs')],
   ['Associate records', 'Tie a record to several others, found with filters', 'Everyone who records', null],
@@ -690,9 +691,46 @@ async function orthoImport(files) {
   const list = (await get('kv', 'orthos')) || []; list.push(o); await put('kv', list, 'orthos'); await orthoShow(o); PL.show.ortho = true; plTools(); plRender(); map.fitBounds(bounds);
   $('plMsg').textContent = 'Picture "' + img.name + '" is on the map (' + o.placed + '). It stays on this device.';
 }
-async function orthoList() { const box = $('orthoList'); box.innerHTML = PL.orthos.length ? '' : '<div class="sm">No orthophoto or map drawing imported yet. Use "Import picture…" above the map.</div>';
+// ---------- the team's orthophoto folder (trial 20): one device publishes an orthophoto in its app-ready form, every
+// other device looks in the folder, by the user's press, and takes what it needs. The standard orthophotos of the
+// site and each afternoon's drone orthophoto travel this way. ----------
+const CAN_PUBLISH = ['Admin', 'Team leader', 'Area manager'];
+async function orthoCloudGet(row) {
+  const ac = new AbortController(); const timer = setTimeout(() => ac.abort(), 180000);
+  try { const r = await fetch(API + '?op=ortho_get&id=' + row.id, { signal: ac.signal }); if (!r.ok) throw new Error('HTTP ' + r.status); const blob = await r.blob(); if ((await sha256(blob)) !== row.sha256) throw new Error('the file arrived damaged');
+    const o = { id: row.id, name: row.name, bounds: row.bounds, blob, placed: 'from the team folder' + (row.flown ? ', flown ' + row.flown : ''), cloud: true, site: row.site, flown: row.flown, standard: row.standard };
+    const list = ((await get('kv', 'orthos')) || []).filter((x) => x.id !== o.id); list.push(o); await put('kv', list, 'orthos'); const old = PL.orthos.find((x) => x.id === o.id); if (old) { map.removeLayer(old.overlay); PL.orthos = PL.orthos.filter((x) => x !== old); } await orthoShow(o); return o; }
+  catch (e) { throw new Error(e.name === 'AbortError' || e.message === 'Failed to fetch' ? 'the connection is too weak or gone' : e.message); } finally { clearTimeout(timer); }
+}
+async function orthoCloudShow(rows) {
+  const box = $('orthoCloud'); box.innerHTML = rows.length ? '' : '<div class="sm">The team folder is empty.</div>';
+  for (const r of rows) { const have = PL.orthos.some((x) => x.id === r.id); const li = document.createElement('div'); li.className = 'li';
+    li.innerHTML = '<span><b>' + r.name + '</b>' + (r.standard ? ' · <span class="ok">standard</span>' : '') + '<br><span class="sm">' + [r.site, r.flown ? 'flown ' + r.flown : '', mb(r.bytes), r.person ? 'by ' + r.person : '', r.note].filter(Boolean).join(' · ') + '</span></span>';
+    const c = document.createElement('span'); c.className = 'chip' + (have ? ' on' : ''); c.textContent = have ? '✓ on this device' : 'Get'; c.onclick = async () => { if (have) { const o = PL.orthos.find((x) => x.id === r.id); PL.show.ortho = true; plTools(); plRender(); return map.fitBounds(o.bounds); }
+      $('orthoMsg').textContent = 'Getting "' + r.name + '" (' + mb(r.bytes) + ')…'; try { const o = await orthoCloudGet(r); PL.show.ortho = true; plTools(); plRender(); map.fitBounds(o.bounds); $('orthoMsg').textContent = '"' + r.name + '" is on the map and stays on this device.'; } catch (e) { $('orthoMsg').textContent = 'Not taken: ' + e.message + '.'; } orthoCloudShow(rows); };
+    li.appendChild(c); box.appendChild(li); }
+}
+async function orthoLook(getStandard) {
+  $('orthoMsg').textContent = 'Looking in the team folder…'; let rows;
+  try { rows = (await api('ortho_list')).orthos; } catch (e) { $('orthoMsg').textContent = 'The team folder could not be reached: ' + e.message + '.'; return; }
+  let n = 0; if (getStandard) for (const r of rows.filter((x) => x.standard && !PL.orthos.some((o) => o.id === x.id))) { try { await orthoCloudGet(r); n++; } catch (e) { break; } }
+  if (n) { PL.show.ortho = true; plTools(); plRender(); }
+  $('orthoMsg').textContent = rows.length + ' orthophoto(s) in the team folder' + (n ? '; ' + n + ' standard one(s) taken to this device' : '') + '. Touch "Get" to take one.'; orthoCloudShow(rows);
+}
+async function orthoPublish(o) {
+  if (!CAN_PUBLISH.includes(S.role)) return alert('Publishing an orthophoto to the team is for the Admin, the Team leader and Area managers.');
+  const site = prompt('Publish "' + o.name + '" to the team folder.\nWhich place or area does it show? (for example: Zuun, Area A)', o.site || ''); if (site === null) return;
+  const flown = prompt('On which day was it flown? (year-month-day)', o.flown || today()); if (flown === null) return; const note = prompt('A note for the team (may stay empty)', '') || '';
+  $('orthoMsg').textContent = 'Publishing "' + o.name + '" (' + mb(o.blob.size) + '). Keep the app open…';
+  try { const meta = { name: o.name, site, flown, note, bounds: o.bounds, mime: o.blob.type || 'image/webp', person: S.name }; const u = new URL(API); u.searchParams.set('op', 'ortho_put'); u.searchParams.set('device', S.device); u.searchParams.set('id', o.id); u.searchParams.set('sha', await sha256(o.blob)); u.searchParams.set('meta', JSON.stringify(meta));
+    const r = await fetch(u, { method: 'POST', headers: { 'content-type': meta.mime }, body: o.blob }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
+    o.cloud = true; o.site = site; o.flown = flown; const list = (await get('kv', 'orthos')) || []; const st = list.find((x) => x.id === o.id); if (st) { st.cloud = true; st.site = site; st.flown = flown; await put('kv', list, 'orthos'); }
+    $('orthoMsg').textContent = '"' + o.name + '" is published. The other devices find it with "Look in the team folder".'; orthoList(); }
+  catch (e) { $('orthoMsg').textContent = 'Not published: ' + (e.message === 'Failed to fetch' ? 'no connection' : e.message) + '. Press Publish again when there is internet.'; }
+}
+async function orthoList() { const box = $('orthoList'); box.innerHTML = PL.orthos.length ? '' : '<div class="sm">No orthophoto on this device yet. With internet, press "Look in the team folder"; or import a GeoTIFF above the map.</div>';
   for (const o of PL.orthos) { const li = document.createElement('div'); li.className = 'li'; li.innerHTML = '<span><b>' + o.name + '</b><br><span class="sm">placed ' + o.placed + ' · ' + mb(o.blob.size) + '</span></span>'; const a = document.createElement('span');
-    for (const [t, fn] of [['Show', () => { PL.show.ortho = true; plTools(); plRender(); map.fitBounds(o.bounds); }], ['Remove', async () => { if (!confirm('Remove "' + o.name + '" from this device?')) return; map.removeLayer(o.overlay); PL.orthos = PL.orthos.filter((x) => x !== o); await put('kv', ((await get('kv', 'orthos')) || []).filter((x) => x.id !== o.id), 'orthos'); orthoList(); }]]) { const c = document.createElement('span'); c.className = 'chip'; c.textContent = t; c.onclick = fn; a.appendChild(c); } li.appendChild(a); box.appendChild(li); } }
+    for (const [t, fn] of [['Show', () => { PL.show.ortho = true; plTools(); plRender(); map.fitBounds(o.bounds); }], ...(o.cloud ? [] : [['Publish to the team', () => orthoPublish(o)]]), ['Remove', async () => { if (!confirm('Remove "' + o.name + '" from this device?')) return; map.removeLayer(o.overlay); PL.orthos = PL.orthos.filter((x) => x !== o); await put('kv', ((await get('kv', 'orthos')) || []).filter((x) => x.id !== o.id), 'orthos'); orthoList(); }]]) { const c = document.createElement('span'); c.className = 'chip'; c.textContent = t; c.onclick = fn; a.appendChild(c); } li.appendChild(a); box.appendChild(li); } }
 async function orthoShow(o) { o.bmp = await createImageBitmap(o.blob); o.overlay = L.imageOverlay(URL.createObjectURL(o.blob), o.bounds, { pane: 'ortho', interactive: false }); PL.orthos.push(o); orthoList(); }
 // A picture of the present map view with the drawing over it (the tiles of the test layers are left out).
 async function plPicture() {
@@ -900,6 +938,7 @@ async function sync() {
     for (const p of phos) { const ok = cp.get(p.id) === p.sha_small; if (!ok) lostP++; if (p.synced !== ok) { p.synced = ok; await put('photos', p); } }
     const secs = Math.round((Date.now() - t0) / 1000);
     try { const pr = await parsedRecs(); for (const a of Object.keys(S.blocks || {})) if (blockLeft(pr, a, 'unit') < 15 || blockLeft(pr, a, 'basket') < 75) await takeNumbers(a); } catch (e) { /* numbers can be taken at the next sync */ }
+    try { if (map) await orthoLook(true); } catch (e) { /* the folder can be looked into at the next sync */ }
     const res = { at: new Date().toISOString(), records: recs.length, photos: phos.length, sent_records: todoR.length, sent_photos: todoP.length, sent_bytes: sentBytes, seconds: secs, missing_records: lostR, missing_photos: lostP };
     await put('kv', res, 'last_sync');
     msg.innerHTML = lostR + lostP === 0 ? '<span class="ok">UPLOAD COMPLETE. Nothing lost.</span> All ' + recs.length + ' records and ' + phos.length + ' reduced photos are in the cloud, each checked by its checksum. Sent now: ' + todoR.length + ' records, ' + todoP.length + ' photos (' + mb(sentBytes) + ') in ' + secs + ' s.'
@@ -1057,7 +1096,7 @@ async function wipe() {
   skInit();
   $('recPoint').onclick = () => { if (!S.pos) return alert('No position yet. The GPS is still searching.'); S.draft.geometry = { type: 'point', points: [[S.pos.lat, S.pos.lon]], acc_m: S.pos.acc }; saveDraft(); openForm(); };
   $('recShape').onclick = () => { if (S.draft.answers.area) PL.area = S.draft.answers.area; plOpen(true); };
-  $('gisBtn').onclick = gisDownload; $('mxOpen').onclick = () => go('matrix'); $('mxSvgBtn').onclick = () => matrixDownload(false); $('mxPngBtn').onclick = () => matrixDownload(true); $('assocAdd').onclick = assocOpen; $('assocDone').onclick = () => history.back(); $('assocQ').oninput = assocList; $('fixSend').onclick = fixSend;
+  $('gisBtn').onclick = gisDownload; $('orthoLook').onclick = () => orthoLook(true); $('mxOpen').onclick = () => go('matrix'); $('mxSvgBtn').onclick = () => matrixDownload(false); $('mxPngBtn').onclick = () => matrixDownload(true); $('assocAdd').onclick = assocOpen; $('assocDone').onclick = () => history.back(); $('assocQ').oninput = assocList; $('fixSend').onclick = fixSend;
   $('whatLink').onclick = linkExisting; $('whatNone').onclick = () => go('home'); $('dSave').onclick = saveDesign; $('dName').oninput = () => { DS.name = $('dName').value; }; $('dAbout').oninput = () => { DS.about = $('dAbout').value; }; $('dGroup').onchange = () => { DS.group = $('dGroup').value; }; $('dAdd').onclick = () => { DS.name = $('dName').value; DS.about = $('dAbout').value; DS.group = $('dGroup').value; DS.fields.push({ label: '', type: 'line', options: '', must: false }); designShow(); }; $('dCsv').onclick = () => $('dFile').click(); $('dFile').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) designLoadCsv(f); };
   $('gPoint').onclick = () => geomButton('point'); $('gLine').onclick = () => geomButton('line'); $('gArea').onclick = () => geomButton('area');
   $('syncNow').onclick = sync; $('syncFull').onclick = syncFull; $('mk50').onclick = bulkRecords; $('mk20').onclick = bulkPhotos; $('mkReport').onclick = report; $('wipe').onclick = wipe; $('bgUp').onclick = bgUpload;
