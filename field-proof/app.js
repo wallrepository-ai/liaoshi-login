@@ -5,7 +5,7 @@
 // Owner's rule (2026-12-15): the app never tests whether there is a network. It touches the network only when the
 // user presses Sync now or sends the report.
 'use strict';
-const APP_VERSION = 'trial-18';
+const APP_VERSION = 'trial-19';
 const API = 'https://mzjfnyjparfdeiohlxoa.supabase.co/functions/v1/zad-proof';
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -666,10 +666,10 @@ async function tiffImport(file) {
   else if (epsg >= 32701 && epsg <= 32760) throw new Error('a southern UTM zone is not supported');
   else { const zone = Number(prompt('The GeoTIFF is in meters but does not name a known system' + (epsg ? ' (EPSG ' + epsg + ')' : '') + '. If it is UTM north, which zone? (ZBK on the Kherlen: 49)', '49')); if (!zone) throw new Error('the coordinate system is not known'); conv = (x, y) => utmToLatLon(x, y, zone); crs = 'UTM zone ' + zone + ' north (typed)'; }
   const k = Math.min(1, 4096 / Math.max(W, H)), tw = Math.max(1, Math.round(W * k)), th = Math.max(1, Math.round(H * k)), spp = im.getSamplesPerPixel(), bits = im.getBitsPerSample();
-  const samples = spp >= 3 ? [0, 1, 2] : [0]; const data = await tiff.readRasters({ width: tw, height: th, samples, interleave: true, resampleMethod: 'bilinear' });
+  const hasAlpha = spp === 4 && bits === 8; const samples = hasAlpha ? [0, 1, 2, 3] : spp >= 3 ? [0, 1, 2] : [0]; const data = await tiff.readRasters({ width: tw, height: th, samples, interleave: true, resampleMethod: 'bilinear' });
   let lo = 0, hi = 255; if (bits > 8 || data instanceof Float32Array || data instanceof Float64Array) { lo = Infinity; hi = -Infinity; for (let i = 0; i < data.length; i += 7) { const v = data[i]; if (v < lo) lo = v; if (v > hi) hi = v; } if (hi <= lo) hi = lo + 1; }
   const cv = document.createElement('canvas'); cv.width = tw; cv.height = th; const g = cv.getContext('2d'), id = g.createImageData(tw, th), n = samples.length, sc = 255 / (hi - lo);
-  for (let i = 0, j = 0; i < tw * th; i++, j += 4) { const r = (data[i * n] - lo) * sc; id.data[j] = r; id.data[j + 1] = n === 3 ? (data[i * n + 1] - lo) * sc : r; id.data[j + 2] = n === 3 ? (data[i * n + 2] - lo) * sc : r; id.data[j + 3] = 255; }
+  for (let i = 0, j = 0; i < tw * th; i++, j += 4) { const r = (data[i * n] - lo) * sc; id.data[j] = r; id.data[j + 1] = n >= 3 ? (data[i * n + 1] - lo) * sc : r; id.data[j + 2] = n >= 3 ? (data[i * n + 2] - lo) * sc : r; id.data[j + 3] = hasAlpha ? data[i * n + 3] : 255; } // the fourth band of a drone orthophoto is its mask: empty margins stay see-through
   g.putImageData(id, 0, 0); const wp = await warpToBounds(cv, tw, th, conv(bb[0], bb[3]), conv(bb[2], bb[3]), conv(bb[0], bb[1])); const blob = wp.blob, bounds = wp.bounds;
   return { blob, bounds, note: 'GeoTIFF, ' + crs + ', ' + W + ' x ' + H + ' pixels' + (k < 1 ? ' shown at ' + tw + ' x ' + th : '') };
 }
