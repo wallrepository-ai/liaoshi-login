@@ -1,18 +1,12 @@
-// Service worker of the field proof: keeps the app's own files on the device so that it opens with no network.
-const VERSION = 'trial-21';
-const FILES = ['./', './index.html', './app.js', './leaflet.js', './geotiff.js', './leaflet.css', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
-self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
-});
-self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== VERSION).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
-});
-self.addEventListener('fetch', (e) => {
-  const u = new URL(e.request.url);
-  if (e.request.method !== 'GET' || u.origin !== self.location.origin) return; // uploads go straight to the network
-  e.respondWith(caches.match(e.request, { ignoreSearch: true }).then((hit) => hit || fetch(e.request)));
-});
-// Background upload experiment: the browser reports here when a background upload ends; the notification's title says how.
-for (const [type, text] of [['backgroundfetchsuccess', 'upload complete'], ['backgroundfetchfail', 'upload stopped, open the app and press Sync now'], ['backgroundfetchabort', 'upload cancelled']]) {
-  self.addEventListener(type, (e) => { if (e.updateUI) e.waitUntil(e.updateUI({ title: 'Field proof: ' + text }).catch(() => {})); });
-}
+// Retires the copy of the app installed from this old address (2026-12-17: the app moved to ../pda/ as PDA).
+// It removes the old copy's cached files, sends open windows to the new address and unregisters itself.
+// The records on the device are not touched. Remove this folder once every device has moved.
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', (e) => e.waitUntil((async () => {
+  const ks = await caches.keys();
+  await Promise.all(ks.filter((k) => /^(trial|proof)-/.test(k)).map((k) => caches.delete(k)));
+  await self.clients.claim();
+  const cs = await self.clients.matchAll({ type: 'window' });
+  for (const c of cs) { try { await c.navigate(new URL('../pda/', self.location.href).href); } catch (_) { /* the forwarding page does it */ } }
+  await self.registration.unregister();
+})()));

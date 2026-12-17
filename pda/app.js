@@ -1,12 +1,13 @@
-// Field proof (task ZAD, 2026-12-15): a small offline web app that answers one question on a real Android phone:
+// PDA, the field recording app (task PDA; begun 2026-12-15 as a proof that answers one question on a real Android phone:
 // can an installed web app record a full field day with no network (records, photos, map layers, walked geometry)
 // and upload it in the evening without loss? Test data only. Records live in IndexedDB, photo and tile files in the
-// browser's private file store (OPFS), uploads go to the edge function zad-proof.
+// browser's private file store (OPFS), uploads go to the edge function pda-sync.
 // Owner's rule (2026-12-15): the app never tests whether there is a network. It touches the network only when the
 // user presses Sync now or sends the report.
 'use strict';
-const APP_VERSION = 'trial-21';
-const API = 'https://mzjfnyjparfdeiohlxoa.supabase.co/functions/v1/zad-proof';
+const APP_VERSION = 'trial-22';
+const CFG = window.PDA_CONFIG || { code: 'PDA', name: 'PhotoDocoApp', project: 'ZBK' }; // name, mailbox and project: pda-config.js
+const API = 'https://mzjfnyjparfdeiohlxoa.supabase.co/functions/v1/pda-sync';
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const uuid = () => crypto.randomUUID();
@@ -556,7 +557,7 @@ const cpt = (ll) => map.latLngToContainerPoint(ll);
 function plHeaderText() {
   const bs = PL.recs.filter((r) => r.form === 'basket' && r.answers.area === PL.area && r.auto.time_ub.slice(0, 10) === today()).map((r) => r.answers.number).sort((a, b) => a - b);
   const us = strat(PL.recs, PL.area).filter((r) => r.auto.time_ub.slice(0, 10) === today());
-  return ['ZBK · Daily top plan · Area ' + PL.area + ' · ' + today(), 'First basket: ' + (bs.length ? 'B27' + PL.area + bs[0] : '-') + '   Last basket: ' + (bs.length ? 'B27' + PL.area + bs[bs.length - 1] : '-') + '   Supervisor: ' + S.name,
+  return [CFG.project + ' · Daily top plan · Area ' + PL.area + ' · ' + today(), 'First basket: ' + (bs.length ? 'B27' + PL.area + bs[0] : '-') + '   Last basket: ' + (bs.length ? 'B27' + PL.area + bs[bs.length - 1] : '-') + '   Supervisor: ' + S.name,
     'New today: ' + (us.map((r) => r.answers.code).join(', ') || 'none') + (PL.note ? '   · ' + PL.note : '')];
 }
 function plRender() {
@@ -771,9 +772,9 @@ async function gisCollect() {
   const feats = []; for (const r of await parsedRecs()) { const g = r.geometry; if (!g || !g.points || g.on_plan) continue; const ll = g.points.map((p) => [Number(p[1].toFixed(7)), Number(p[0].toFixed(7))]);
     const geometry = g.type === 'point' ? { type: 'Point', coordinates: ll[0] } : g.type === 'line' ? { type: 'LineString', coordinates: ll } : { type: 'Polygon', coordinates: [[...ll, ll[0]]] };
     feats.push({ type: 'Feature', geometry, properties: { number: r.answers.code || '', form: formOf(r.form).name, title: formOf(r.form).title(r.answers, r), area_code: r.answers.area || '', area_m2: g.area_m2 ? Number(g.area_m2.toFixed(2)) : null, length_m: g.length_m ? Number(g.length_m.toFixed(2)) : null, made: g.drawn ? 'drawn on the map' : 'walked with GPS', gps_accuracy_m: g.acc_m || null, person: r.auto.person, time_utc: r.auto.time_utc, record_id: r.id } }); }
-  return { type: 'FeatureCollection', name: 'ZBK_FieldBook_shapes', crs: { type: 'name', properties: { name: 'urn:ogc:def:crs:OGC:1.3:CRS84' } }, features: feats };
+  return { type: 'FeatureCollection', name: CFG.project + '_shapes', crs: { type: 'name', properties: { name: 'urn:ogc:def:crs:OGC:1.3:CRS84' } }, features: feats };
 }
-async function gisDownload() { const fc = await gisCollect(); if (!fc.features.length) return alert('No record has a shape, line or point yet.'); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(fc, null, 1)], { type: 'application/geo+json' })); a.download = 'ZBK_shapes_' + today() + '.geojson'; a.click(); $('plMsg').textContent = fc.features.length + ' shapes saved as a GIS file (GeoJSON, WGS84). It opens in QGIS and ArcGIS.'; }
+async function gisDownload() { const fc = await gisCollect(); if (!fc.features.length) return alert('No record has a shape, line or point yet.'); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(fc, null, 1)], { type: 'application/geo+json' })); a.download = CFG.project + '_shapes_' + today() + '.geojson'; a.click(); $('plMsg').textContent = fc.features.length + ' shapes saved as a GIS file (GeoJSON, WGS84). It opens in QGIS and ArcGIS.'; }
 // ---------- Harris matrix (trial 16): drawn from the stratigraphic relations written on loci and features.
 // Later units stand above earlier ones. "Is the same as" joins units into one box; "is contemporary with" and
 // "bonds with" put them on one level; a circle of relations is a contradiction and is named, never repaired silently;
@@ -832,7 +833,7 @@ async function matrixShow() {
   $('mxFloat').textContent = m.floating.length ? 'Without any relation yet (' + m.floating.length + '): ' + m.floating.join(', ') : '';
 }
 function matrixDownload(png) {
-  if (!mxSvg) return alert('There is no matrix to save yet.'); const name = 'ZBK_Harris_matrix_Area_' + mxArea + '_' + today(); const save = (blob, ext) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name + ext; a.click(); };
+  if (!mxSvg) return alert('There is no matrix to save yet.'); const name = CFG.project + '_Harris_matrix_Area_' + mxArea + '_' + today(); const save = (blob, ext) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name + ext; a.click(); };
   const svgBlob = new Blob([mxSvg], { type: 'image/svg+xml' }); if (!png) return save(svgBlob, '.svg');
   const im = new Image(); im.onload = () => { const c = document.createElement('canvas'); c.width = im.width * 2; c.height = im.height * 2; const g = c.getContext('2d'); g.scale(2, 2); g.drawImage(im, 0, 0); c.toBlob((b) => save(b, '.png'), 'image/png'); }; im.src = URL.createObjectURL(svgBlob);
 }
@@ -1049,7 +1050,7 @@ async function bgUpload() {
       const u = new URL(API); u.searchParams.set('op', 'photo'); u.searchParams.set('device', S.device); u.searchParams.set('id', p.id); u.searchParams.set('record', p.record || ''); u.searchParams.set('sha', p.sha_small);
       reqs.push(new Request(u, { method: 'POST', headers: { 'content-type': 'image/jpeg' }, body: f })); }
     const id = 'up-' + Date.now();
-    await reg.backgroundFetch.fetch(id, reqs, { title: 'Field proof: uploading ' + reqs.length + ' photos', icons: [{ src: 'icon-192.png', sizes: '192x192', type: 'image/png' }], downloadTotal: 0 });
+    await reg.backgroundFetch.fetch(id, reqs, { title: 'PDA: uploading ' + reqs.length + ' photos', icons: [{ src: 'icon-192.png', sizes: '192x192', type: 'image/png' }], downloadTotal: 0 });
     await put('kv', { id, at: new Date().toISOString(), photos: reqs.length, bytes: total }, 'bg_started');
     msg.innerHTML = '<span class="ok">Started:</span> ' + reqs.length + ' photos, ' + mb(total) + '. Now leave the app (open another app, or lock the phone). A notification shows the upload. When it is gone, come back, open Sync and press Sync now: it must say that nothing new had to be sent.';
   } catch (e) { msg.innerHTML = '<span class="warn">Could not start: ' + e.message + '</span>'; }
