@@ -35,7 +35,7 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
 </style></head><body>
 <div id="busy" style="display:none;position:fixed;top:0;left:0;right:0;z-index:3000;background:#b5532a;color:#fff;padding:16px 14px;font-weight:bold;font-size:18px;text-align:center;line-height:1.35"><span id="busyT"></span></div>
 <div id="top"><span><span id="back" style="visibility:hidden;border:1.5px solid #fff;border-radius:8px;padding:3px 10px;margin-right:10px">‹ Back</span>PDA · trial</span><span id="who"></span></div>
-<div id="st"><span id="stNet">trial-22</span><span id="stGps">GPS: searching</span><span id="stClock"></span></div>
+<div id="st"><span id="stNet">trial-23</span><span id="stGps">GPS: searching</span><span id="stClock"></span></div>
 <main>
 <section class="scr" id="s-sign">
   <h4>Sign in</h4>
@@ -49,7 +49,7 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
   <button class="p" id="saveName">Sign in</button>
   <div class="sm">In this trial the sign-in stays on the device and nothing is refused. In the real system each person signs in once with internet, and the role decides which tools open (see Tools).</div>
 </section>
-<section class="scr" id="s-tools"><a class="btn" href="menu.html" style="text-decoration:none">Menu: about, how to use, install, privacy, contact</a><h4>Tools of PDA</h4><div class="sm">What the app can do and who each tool is meant for. The permissions are shown here; they are not enforced in the trial.</div><div id="toolList"></div></section>
+<section class="scr" id="s-tools"><a class="btn" href="menu.html" style="text-decoration:none">Menu: about, how to use, install, privacy, contact</a><button id="updApp">Update the app (needs internet)</button><div class="sm" id="updMsg"></div><h4>Tools of PDA</h4><div class="sm">What the app can do and who each tool is meant for. The permissions are shown here; they are not enforced in the trial.</div><div id="toolList"></div></section>
 <section class="scr on" id="s-home">
   <div id="home2" style="display:none">
   <button class="p" id="newRec">+ New record</button>

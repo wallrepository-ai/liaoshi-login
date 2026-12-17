@@ -5,7 +5,7 @@
 // Owner's rule (2026-12-15): the app never tests whether there is a network. It touches the network only when the
 // user presses Sync now or sends the report.
 'use strict';
-const APP_VERSION = 'trial-22';
+const APP_VERSION = 'trial-23';
 const CFG = window.PDA_CONFIG || { code: 'PDA', name: 'PhotoDocoApp', project: 'ZBK' }; // name, mailbox and project: pda-config.js
 const API = 'https://mzjfnyjparfdeiohlxoa.supabase.co/functions/v1/pda-sync';
 const $ = (id) => document.getElementById(id);
@@ -180,6 +180,26 @@ const TOOLS = [
   ['Request a fix', 'Ask the developer for a fix or a change', 'Everyone', () => go('fix')],
   ['Sign in, change person', 'Another person takes this device; roles and PIN', 'Everyone', () => go('sign')],
   ['Proof tools', 'Test layers, test data, report, delete everything on this device', 'Developer and Team leader', () => go('proof')] ];
+// Update from inside the app (owner, 2026-12-17). Only on the user's press: asks the server for a newer copy of the
+// app's files, waits until they are all on the device, then opens the new version. Records are not touched.
+async function updateApp() {
+  const say = (t) => { $('updMsg').textContent = t; }; const b = $('updApp'); b.disabled = true;
+  try {
+    if (!('serviceWorker' in navigator)) { location.reload(); return; }
+    const reg = await navigator.serviceWorker.getRegistration();
+    if (!reg) { await navigator.serviceWorker.register('sw.js'); say('The app was not installed for work with no network. It is now; press again in a minute.'); return; }
+    say('Looking for a newer version…');
+    try { await reg.update(); } catch (e) { say('No connection to the server. The app stays at ' + APP_VERSION + '. Try again with internet.'); return; }
+    const w = reg.installing || reg.waiting;
+    if (!w) { say('This device already has the newest version (' + APP_VERSION + ').'); return; }
+    say('A newer version was found. Downloading it… keep the app open.');
+    await new Promise((res, rej) => { const t = setTimeout(() => rej(new Error('slow')), 120000);
+      const look = () => { if (w.state === 'activated') { clearTimeout(t); res(); } else if (w.state === 'redundant') { clearTimeout(t); rej(new Error('failed')); } };
+      w.addEventListener('statechange', look); look(); });
+    say('Updated. Opening the new version…'); location.reload();
+  } catch (e) { say('The download did not finish (' + e.message + '). The app stays at ' + APP_VERSION + '. Try again with a better connection.'); }
+  finally { b.disabled = false; }
+}
 function toolsShow() { const box = $('toolList'); box.innerHTML = ''; for (const [name, what, who, open] of TOOLS) { const li = document.createElement('div'); li.className = 'li'; li.innerHTML = '<span><b>' + name + '</b><br><span class="sm">' + what + '<br>For: ' + who + '</span></span><span class="sm">' + (open ? 'open ›' : 'inside each record') + '</span>'; if (open) li.onclick = open; box.appendChild(li); } }
 function show(name) {
   if (name === 'rec' && !S.draft) name = 'home'; if (!S.user) name = 'sign';
@@ -1068,6 +1088,7 @@ async function wipe() {
   try { root = await navigator.storage.getDirectory(); await (await (await dir('small')).getFileHandle('.probe', { create: true })).createWritable().then((w) => w.close()); } catch (e) { root = null; }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  $('updApp').onclick = updateApp; $('updMsg').textContent = 'This device has ' + APP_VERSION + '.';
   S.device = await get('kv', 'device'); if (!S.device) { S.device = uuid(); await put('kv', S.device, 'device'); }
   S.blocks = (await get('kv', 'blocks')) || {};
   S.user = await get('kv', 'user') || null; S.name = S.user ? S.user.name : ''; S.role = S.user ? S.user.role : '';
