@@ -5,7 +5,7 @@
 // Owner's rule (2026-12-15): the app never tests whether there is a network. It touches the network only when the
 // user presses Sync now or sends the report.
 'use strict';
-const APP_VERSION = '0.26'; // versions are 0.N until the app is stable, then 1.0 (owner, 2026-12-18); before 0.25 they were called trial-N
+const APP_VERSION = '0.27'; // versions are 0.N until the app is stable, then 1.0 (owner, 2026-12-18); before 0.25 they were called trial-N
 const CFG = window.PDA_CONFIG || { code: 'PDA', name: 'PhotoDocoApp', project: 'ZBK' }; // name, mailbox and project: pda-config.js
 const API = 'https://mzjfnyjparfdeiohlxoa.supabase.co/functions/v1/pda-sync';
 const $ = (id) => document.getElementById(id);
@@ -129,7 +129,7 @@ function deviceType() {
 // Mongolia (center and east) is ULAT (UTC+8); Israel is IST (UTC+2) or IDT (UTC+3). The last zone found is kept on the
 // device for the moments with no position; anywhere else the device's own zone is used. The exact instant (iso) is kept
 // inside each record, unseen, so that records of the two countries can be put in one order.
-const TZONES = [{ id: 'Asia/Ulaanbaatar', box: [41.5, 52.2, 96, 120], label: () => 'ULAT' }, { id: 'Asia/Jerusalem', box: [29.4, 33.4, 34.2, 35.95], label: (off) => (off === 180 ? 'IDT' : 'IST') }];
+const TZONES = [{ id: 'Asia/Ulaanbaatar', box: [41.5, 52.2, 96, 120], label: () => 'MON' }, { id: 'Asia/Jerusalem', box: [29.4, 33.4, 34.2, 35.95], label: () => 'ILS' }];
 function zoneNow() {
   const p = S.pos; let z = null;
   if (p) z = TZONES.find((x) => p.lat >= x.box[0] && p.lat <= x.box[1] && p.lon >= x.box[2] && p.lon <= x.box[3]) || null;
@@ -171,9 +171,25 @@ function startGps() {
 }
 function gpsShow() {
   const el = $('stGps'); const mmss = (ms) => Math.floor(ms / 60000) + ':' + String(Math.floor(ms / 1000) % 60).padStart(2, '0');
-  if (gpsNote) el.textContent = 'GPS: ' + gpsNote;
-  else if (!S.pos) el.textContent = 'GPS: searching ' + mmss(Date.now() - gpsSince);
-  else { const age = Date.now() - S.pos.at; el.textContent = 'GPS \u00b1' + S.pos.acc + ' m' + (age > 60000 ? ', ' + Math.floor(age / 60000) + ' min old' : ''); }
+  // GPS accuracy as a scale (owner, 2026-12-18): 15 m or better is green, up to 30 m yellow, worse or no position red.
+  const age = S.pos ? Date.now() - S.pos.at : 0; const acc = S.pos && age < 120000 ? S.pos.acc : null;
+  const at = acc == null ? 95 : acc <= 15 ? 4 + (acc / 15) * 28 : acc <= 30 ? 38 + ((acc - 15) / 15) * 26 : Math.min(96, 72 + ((acc - 30) / 70) * 24);
+  $('stPtr').style.left = at.toFixed(0) + '%';
+  if (gpsNote) el.textContent = gpsNote;
+  else if (!S.pos) el.textContent = 'searching ' + mmss(Date.now() - gpsSince);
+  else el.textContent = age > 60000 ? Math.floor(age / 60000) + ' min old' : '';
+  $('stPos').textContent = S.pos ? S.pos.lat.toFixed(6) + ' ' + S.pos.lon.toFixed(6) : 'no position yet';
+  const t = times();
+  $('stClock').textContent = t.local.slice(0, 16) + ' ' + t.label;
+  $('stInet').textContent = 'Internet: ' + (navigator.onLine ? 'connected' : 'not connected'); // the device's own word; the app sends nothing to find out
+}
+// The device lines of the status block: last upload, photos waiting, free storage. Filled when the Home screen is
+// refreshed (after a save, a sync, at start).
+async function statusDevice(phos, sp) {
+  const ls = await get('kv', 'last_sync');
+  $('stUp').textContent = 'Last upload: ' + (ls && ls.at ? times(new Date(ls.at)).local : 'none yet');
+  $('stPics').textContent = 'Photos to upload: ' + phos.filter((p) => !p.synced).length;
+  $('stStore').textContent = 'Free storage: ' + (sp.quota ? (sp.free / 1e9).toFixed(1) + ' GB' : 'not told by the device');
 }
 
 // ---------- screens ----------
@@ -244,7 +260,7 @@ function go(name) {
 window.onpopstate = (e) => { if (!busy) show((e.state && e.state.s) || 'home'); };
 function tick() {
   const t = times();
-  $('stClock').textContent = t.local.slice(11, 16) + ' ' + t.label;
+  $('stClock').textContent = t.local.slice(0, 16) + ' ' + t.label;
 }
 
 // ---------- space check ----------
@@ -257,6 +273,7 @@ async function refreshHome() {
   const recs = await all('records'), phos = await all('photos'); const sp = await space();
   const wait = recs.filter((r) => !r.synced).length + phos.filter((p) => !p.synced).length;
   const fullBytes = phos.reduce((a, p) => a + (p.bytes_full || 0), 0);
+  statusDevice(phos, sp);
   $('cRec').textContent = recs.length; $('cPho').textContent = phos.length;
   $('cWait').textContent = wait + ' items'; $('cWait').className = wait ? 'warn' : 'ok';
   $('cFull').textContent = phos.filter((p) => p.bytes_full).length + ' · ' + mb(fullBytes);

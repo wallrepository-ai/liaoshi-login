@@ -7,7 +7,7 @@
 <style>
 *{box-sizing:border-box}html,body{margin:0;height:100%;font-family:Arial,Helvetica,sans-serif;background:#fbfaf7;color:#1c2733;font-size:16px}
 #top{background:#27455c;color:#fff;padding:10px 12px;font-weight:bold;display:flex;justify-content:space-between}
-#st{background:#e9eef2;padding:5px 12px;font-size:12px;color:#3c4d5c;display:flex;justify-content:space-between;gap:8px}
+#st{background:#e9eef2;padding:5px 12px;font-size:12px;color:#3c4d5c}#st .r{display:flex;justify-content:space-between;gap:8px;align-items:center;min-height:17px}#stBar{display:inline-block;position:relative;width:96px;height:8px;border-radius:4px;margin:0 14px 0 14px;vertical-align:middle;background:linear-gradient(90deg,#2e9c3f 0%,#2e9c3f 26%,#e8c21a 45%,#e8c21a 58%,#d23a2a 78%,#d23a2a 100%)}#stBar:before{content:"+";position:absolute;left:-11px;top:-5px;font-weight:bold;color:#2e7032}#stBar:after{content:"\2212";position:absolute;right:-11px;top:-5px;font-weight:bold;color:#b02a1c}#stPtr{position:absolute;top:-7px;width:0;height:0;margin-left:-5px;border-left:5px solid transparent;border-right:5px solid transparent;border-top:7px solid #1c2733;left:95%}
 main{padding:10px 12px 76px}.scr{display:none}.scr.on{display:block}
 button,.btn{display:block;width:100%;border:2px solid #27455c;border-radius:10px;padding:13px;text-align:center;font-weight:bold;margin:8px 0;background:#fff;color:#1c2733;font-size:16px}
 button.p{background:#b5532a;border-color:#b5532a;color:#fff;font-size:19px;padding:16px}button:disabled{opacity:.45}
@@ -35,7 +35,10 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
 </style></head><body>
 <div id="busy" style="display:none;position:fixed;top:0;left:0;right:0;z-index:3000;background:#b5532a;color:#fff;padding:16px 14px;font-weight:bold;font-size:18px;text-align:center;line-height:1.35"><span id="busyT"></span></div>
 <div id="top"><span><span id="back" style="visibility:hidden;border:1.5px solid #fff;border-radius:8px;padding:3px 10px;margin-right:10px">‹ Back</span>PDA</span><span id="who"></span></div>
-<div id="st"><span id="stNet">version 0.26</span><span id="stGps">GPS: searching</span><span id="stClock"></span></div>
+<div id="st"><div class="r"><span id="stNet">version 0.27</span><span id="stClock"></span></div>
+<div class="r"><span>GPS accuracy<span id="stBar"><i id="stPtr"></i></span><span id="stGps">searching</span></span><span id="stPos"></span></div>
+<div class="r"><span id="stUp"></span><span id="stInet"></span></div>
+<div class="r"><span id="stStore"></span><span id="stPics"></span></div></div>
 <main>
 <section class="scr" id="s-sign">
   <h4>Sign in</h4>

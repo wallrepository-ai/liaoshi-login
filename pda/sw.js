@@ -1,5 +1,5 @@
 // Service worker of PDA: keeps the app's own files on the device so that it opens with no network.
-const VERSION = 'pda-0.26'; // the cache name: 'pda-' and the app version
+const VERSION = 'pda-0.27'; // the cache name: 'pda-' and the app version
 const FILES = ['./', './index.html', './app.js', './pda-config.js', './menu.html', './about.html', './how-to-use.html', './install.html', './privacy.html', './contact.html', './versions.html', './pages.css', './pages.js', './leaflet.js', './geotiff.js', './leaflet.css', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
