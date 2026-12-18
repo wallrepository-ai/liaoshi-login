@@ -35,8 +35,9 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
 </style></head><body>
 <div id="busy" style="display:none;position:fixed;top:0;left:0;right:0;z-index:3000;background:#b5532a;color:#fff;padding:16px 14px;font-weight:bold;font-size:18px;text-align:center;line-height:1.35"><span id="busyT"></span></div>
 <div id="top"><span><span id="back" style="visibility:hidden;border:1.5px solid #fff;border-radius:8px;padding:3px 10px;margin-right:10px">‹ Back</span>PDA</span><span id="who"></span></div>
-<div id="st"><div class="r"><span id="stNet">version 0.27</span><span id="stClock"></span></div>
+<div id="st"><div class="r"><span id="stNet">version 0.28</span><span id="stClock"></span></div>
 <div class="r"><span>GPS accuracy<span id="stBar"><i id="stPtr"></i></span><span id="stGps">searching</span></span><span id="stPos"></span></div>
+<div class="r"><b id="stPlace"></b></div>
 <div class="r"><span id="stUp"></span><span id="stInet"></span></div>
 <div class="r"><span id="stStore"></span><span id="stPics"></span></div></div>
 <main>
@@ -124,6 +125,7 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
 <section class="scr" id="s-rec">
   <div id="recTitle"></div>
   <div class="auto" id="autoBox"></div>
+  <label>Place (filled from the table of locations; change it if it is not right)</label><input type="text" id="placeEdit" placeholder="Country, site, area, point">
   <div id="formBox"></div>
   <h4>Photos, sketch, place</h4>
   <div class="grid"><button id="addPhoto">Photo</button><button id="addSketch">Sketch</button><button id="recPoint">Point here (GPS)</button><button id="recShape">Shape on the map</button></div>
@@ -144,6 +146,27 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
   <canvas id="sk" width="900" height="1100"></canvas>
 </section>
 <section class="scr" id="s-recs"><h4>My records</h4><div id="recGroups"></div><div id="recList"></div></section>
+<section class="scr" id="s-loc">
+  <h4>Locations</h4>
+  <div class="sm">The table of places, in four levels: 1 country and site, 2 an area within the site, 3 an excavation area or square, 4 a point. The app finds where you are in the table and writes the place into records and photo names.</div>
+  <div class="auto" id="locNow"></div>
+  <button class="p" id="locAdd">+ Add a location here</button>
+  <button id="locRefresh">Send my changes and take the team's table (needs internet)</button>
+  <div class="sm warn" id="locMsg"></div>
+  <div id="locForm" style="display:none;border:2px solid #27455c;border-radius:10px;padding:10px;margin:10px 0;background:#fff">
+    <b id="locFormT"></b>
+    <label>Level</label><div id="locLevel"></div>
+    <div id="locParentRow"><label>Inside</label><select id="locParent"></select></div>
+    <div id="locCountryRow"><label>Country</label><input type="text" id="locCountry" placeholder="Mongolia"></div>
+    <label>Name *</label><input type="text" id="locName" placeholder="ZBK, Zuun, Area 6, hearth">
+    <label>Description</label><input type="text" id="locDesc">
+    <div class="grid"><div><label>Latitude (WGS84) *</label><input type="text" id="locLat" inputmode="decimal"></div><div><label>Longitude (WGS84) *</label><input type="text" id="locLon" inputmode="decimal"></div></div>
+    <button id="locUseGps">Use my position now</button>
+    <label>Radius in meters *</label><input type="number" id="locRadius" min="1">
+    <button class="p" id="locSave">Save location</button><div class="grid"><button id="locCancel">Cancel</button><button id="locRemove">Remove</button></div>
+  </div>
+  <h4>The table on this device</h4><div id="locList"></div>
+</section>
 <section class="scr" id="s-matrix">
   <h4>Harris matrix</h4>
   <div id="mxAreas"></div>

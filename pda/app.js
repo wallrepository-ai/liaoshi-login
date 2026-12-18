@@ -5,7 +5,7 @@
 // Owner's rule (2026-12-15): the app never tests whether there is a network. It touches the network only when the
 // user presses Sync now or sends the report.
 'use strict';
-const APP_VERSION = '0.27'; // versions are 0.N until the app is stable, then 1.0 (owner, 2026-12-18); before 0.25 they were called trial-N
+const APP_VERSION = '0.28'; // versions are 0.N until the app is stable, then 1.0 (owner, 2026-12-18); before 0.25 they were called trial-N
 const CFG = window.PDA_CONFIG || { code: 'PDA', name: 'PhotoDocoApp', project: 'ZBK' }; // name, mailbox and project: pda-config.js
 const API = 'https://mzjfnyjparfdeiohlxoa.supabase.co/functions/v1/pda-sync';
 const $ = (id) => document.getElementById(id);
@@ -148,9 +148,76 @@ function times(d = new Date()) {
   return { local: local + ' ' + label, ub: local + ' ' + label, label, zone: z.id, iso: d.toISOString() };
 }
 const recTime = (a) => a.time_local || a.time_ub || '';
+// ---------- locations (0.28; owner, 2026-12-18) ----------
+// The table of locations: four nested levels (1 country and site, 2 an area within the site, 3 an excavation area or
+// dig square, 4 a point). A location is a circle (center, radius) or a polygon. The chain of locations that hold the
+// device's position is the "place": shown at the top, written into every record and photo, used in photo file names;
+// the user may change it in a record before saving. The table lives on the device and in the cloud (pda.locations).
+let LOCS = [], locEd = null;
+const LOC_RADIUS = [0, 5000, 500, 10, 2], LOC_LEVELS = ['', '1 Country and site', '2 Area within the site', '3 Excavation area or square', '4 Point'];
+const locM = (a, b, c, d) => { const r = Math.PI / 180, x = (d - b) * r * Math.cos((a + c) * r / 2), y = (c - a) * r; return Math.sqrt(x * x + y * y) * 6371000; };
+function locPolyIn(poly, p) { let inside = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [yi, xi] = poly[i], [yj, xj] = poly[j]; if ((yi > p.lat) !== (yj > p.lat) && p.lon < (xj - xi) * (p.lat - yi) / (yj - yi) + xi) inside = !inside; } return inside; }
+const locIn = (l, p) => (l.polygon && l.polygon.length > 2 ? locPolyIn(l.polygon, p) : locM(l.lat, l.lon, p.lat, p.lon) <= l.radius_m);
+function placeAt(p) {
+  if (!p) return null; const chain = []; let parent = null;
+  for (let lv = 1; lv <= 4; lv++) { const c = LOCS.filter((l) => !l.withdrawn && l.level === lv && (lv === 1 || l.parent === parent) && locIn(l, p)).sort((x, y) => x.radius_m - y.radius_m)[0]; if (!c) break; chain.push(c); parent = c.id; }
+  if (!chain.length) return null; const names = [chain[0].country, ...chain.map((c) => c.name)].filter(Boolean);
+  return { ids: chain.map((c) => c.id), names, text: names.join(', ') };
+}
+const locPath = (l) => { const out = []; let x = l; while (x) { out.unshift(x.name); if (x.level === 1 && x.country) out.unshift(x.country); x = LOCS.find((y) => y.id === x.parent); } return out.join(', '); };
+const locLoad = async () => { LOCS = (await get('kv', 'locations')) || []; };
+const locKeep = async () => { await put('kv', LOCS, 'locations'); };
+// Sends this device's new and changed locations and takes the team's table. Only on the user's press or inside Sync now.
+async function locSync() {
+  const mine = LOCS.filter((l) => l.dirty);
+  if (mine.length) { const r = await fetch(API + '?op=loc_put', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ device: S.device, person: S.name, locations: mine.map(({ dirty, ...l }) => l) }) }); if (!r.ok) throw new Error('server ' + r.status); for (const l of mine) delete l.dirty; }
+  const r = await fetch(API + '?op=loc_list'); if (!r.ok) throw new Error('server ' + r.status);
+  const cloud = ((await r.json()).locations || []).map((l) => ({ ...l, level: Number(l.level), lat: Number(l.lat), lon: Number(l.lon), radius_m: Number(l.radius_m) })); const still = LOCS.filter((l) => l.dirty && !cloud.some((c) => c.id === l.id));
+  LOCS = [...cloud, ...still]; await locKeep(); return { sent: mine.length, total: LOCS.filter((l) => !l.withdrawn).length };
+}
+// A photo's file name carries the place, the local date and time, the person and a short id, in fixed order.
+function photoFileName(auto, id) { const clean = (s) => String(s || '').normalize('NFKD').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-');
+  const place = auto.place ? auto.place.split(',').map(clean).filter(Boolean).join('_') : 'no-place';
+  return place + '_' + recTime(auto).slice(0, 16).replace(/[-:]/g, '').replace(' ', '-') + '_' + (clean(auto.person) || 'nobody') + '_' + id.slice(0, 4) + '.jpg'; }
+function locShow() {
+  const pl = placeAt(S.pos); $('locNow').innerHTML = '<b>You are at:</b> ' + (pl ? pl.text : S.pos ? 'a place that is not in the table yet' : 'no position yet') + (S.pos ? '<br>' + S.pos.lat.toFixed(6) + ' ' + S.pos.lon.toFixed(6) : '');
+  const box = $('locList'); box.innerHTML = ''; $('locForm').style.display = 'none';
+  const live = LOCS.filter((l) => !l.withdrawn);
+  const walk = (parent, depth) => { for (const l of live.filter((x) => (x.parent || null) === parent).sort((a, b) => (a.country || '').localeCompare(b.country || '') || a.name.localeCompare(b.name))) {
+    const li = document.createElement('div'); li.className = 'li'; li.style.paddingLeft = (depth * 18) + 'px';
+    li.innerHTML = '<span><b>' + (l.level === 1 && l.country ? l.country + ', ' : '') + l.name + '</b>' + (l.dirty ? ' <span class="warn">not sent yet</span>' : '') + '<br><span class="sm">Level ' + l.level + ' · ' + (l.polygon ? 'polygon' : 'radius ' + l.radius_m + ' m') + (l.description ? ' · ' + l.description : '') + '</span></span><span class="sm">change ›</span>';
+    li.onclick = () => locEdit(l); box.appendChild(li); walk(l.id, depth + 1); } };
+  walk(null, 0); if (!live.length) box.innerHTML = '<div class="sm">The table is empty on this device. With internet, press the button above to take the team\'s table.</div>';
+}
+function locEdit(l) {
+  const pl = placeAt(S.pos); const lv = l ? l.level : Math.min(4, (pl ? pl.ids.length : 0) + 1);
+  locEd = l ? { ...l } : { id: uuid(), level: lv, parent: lv === 1 ? null : pl.ids[lv - 2], country: '', name: '', description: '', lat: S.pos ? S.pos.lat : null, lon: S.pos ? S.pos.lon : null, radius_m: LOC_RADIUS[lv], isNew: true };
+  $('locForm').style.display = 'block'; $('locFormT').textContent = l ? 'Change: ' + locPath(l) : 'New location'; $('locRemove').style.display = l ? '' : 'none';
+  const lev = $('locLevel'); lev.innerHTML = ''; for (let i = 1; i <= 4; i++) { const c = document.createElement('span'); c.className = 'chip' + (i === locEd.level ? ' on' : ''); c.textContent = LOC_LEVELS[i]; c.onclick = () => { if (locEd.level !== i) { locEd.level = i; locEd.parent = null; if (locEd.isNew) $('locRadius').value = LOC_RADIUS[i]; } locParts(); lev.querySelectorAll('.chip').forEach((x) => x.classList.toggle('on', x === c)); }; lev.appendChild(c); }
+  $('locCountry').value = locEd.country || ''; $('locName').value = locEd.name || ''; $('locDesc').value = locEd.description || '';
+  $('locLat').value = locEd.lat == null ? '' : Number(locEd.lat).toFixed(6); $('locLon').value = locEd.lon == null ? '' : Number(locEd.lon).toFixed(6); $('locRadius').value = locEd.radius_m;
+  locParts(); $('locForm').scrollIntoView();
+}
+function locParts() {
+  $('locCountryRow').style.display = locEd.level === 1 ? '' : 'none'; $('locParentRow').style.display = locEd.level === 1 ? 'none' : '';
+  const sel = $('locParent'); sel.innerHTML = ''; const opts = LOCS.filter((x) => !x.withdrawn && x.level === locEd.level - 1 && x.id !== locEd.id);
+  for (const o of opts) { const e = document.createElement('option'); e.value = o.id; e.textContent = locPath(o); sel.appendChild(e); }
+  if (locEd.parent && opts.some((o) => o.id === locEd.parent)) sel.value = locEd.parent; else locEd.parent = opts.length ? opts[0].id : null;
+}
+async function locSave(remove) {
+  const say = (t) => { $('locMsg').textContent = t; };
+  if (remove) { if (!confirm('Remove "' + locPath(locEd) + '" from the table? Locations inside it are removed too. Records keep the place they were given.')) return;
+    const kill = (id) => { for (const l of LOCS) if (l.id === id || l.parent === id) { if (!l.withdrawn) { l.withdrawn = true; l.dirty = true; l.edited_at = new Date().toISOString(); if (l.id !== id) kill(l.id); } } }; kill(locEd.id); }
+  else { const lat = Number($('locLat').value), lon = Number($('locLon').value), rad = Number($('locRadius').value); const name = $('locName').value.trim();
+    if (!name) return say('Give the location a name.'); if (!$('locLat').value || !$('locLon').value || !isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return say('Give the coordinates as decimal degrees, for example 31.771383 and 35.214782.');
+    if (!(rad > 0)) return say('Give a radius in meters.'); if (locEd.level > 1) { locEd.parent = $('locParent').value || null; if (!locEd.parent) return say('First add the level above: a level ' + locEd.level + ' location sits inside a level ' + (locEd.level - 1) + ' location.'); }
+    const { isNew, ...row } = locEd; Object.assign(row, { name, country: row.level === 1 ? $('locCountry').value.trim() : null, parent: row.level === 1 ? null : row.parent, description: $('locDesc').value.trim(), lat: Number(lat.toFixed(6)), lon: Number(lon.toFixed(6)), radius_m: rad, person: S.name, edited_at: new Date().toISOString(), dirty: true });
+    LOCS = LOCS.filter((x) => x.id !== row.id); LOCS.push(row); }
+  await locKeep(); locEd = null; locShow(); say('Saved on this device. It goes to the team at the next Sync, or with the button above.');
+}
 function autoFields() {
-  const t = times(); const p = S.pos;
-  return { person: S.name, role: S.role || undefined, device_type: deviceType(), time_local: t.local, time_zone: t.zone, time_utc: t.iso, app: APP_VERSION,
+  const t = times(); const p = S.pos; const pl = placeAt(p);
+  return { place: pl ? pl.text : null, place_ids: pl ? pl.ids : null, person: S.name, role: S.role || undefined, device_type: deviceType(), time_local: t.local, time_zone: t.zone, time_utc: t.iso, app: APP_VERSION,
     lat: p ? p.lat : null, lon: p ? p.lon : null, acc_m: p ? p.acc : null, alt_m: p ? p.alt : null, fix_age_s: p ? Math.round((Date.now() - p.at) / 1000) : null };
 }
 
@@ -178,6 +245,7 @@ function gpsShow() {
   if (gpsNote) el.textContent = gpsNote;
   else if (!S.pos) el.textContent = 'searching ' + mmss(Date.now() - gpsSince);
   else el.textContent = age > 60000 ? Math.floor(age / 60000) + ' min old' : '';
+  const here = placeAt(S.pos); $('stPlace').textContent = here ? here.text : S.pos ? 'Place: not in the table of locations' : '';
   $('stPos').textContent = S.pos ? S.pos.lat.toFixed(6) + ' ' + S.pos.lon.toFixed(6) : 'no position yet';
   const t = times();
   $('stClock').textContent = t.local.slice(0, 16) + ' ' + t.label;
@@ -211,6 +279,7 @@ const TOOLS = [
   ['Walk a point, line or area', 'Geometry taken by walking with the GPS', 'Everyone who records', () => go('home')],
   ['Import an orthophoto or map drawing', 'A GeoTIFF, or a picture with its world file, laid on the map at its true place', 'Team leader, Area manager', () => { go('home'); $('plFile').click(); }],
   ['Team orthophoto folder', 'Look in the folder and take an orthophoto; publish one for the whole team (the daily drone orthophoto)', 'Everyone looks and takes; Admin, Team leader and Area manager publish', () => go('home')],
+  ['Locations', 'The table of places in four levels (country and site, area, square, point); the place is written into records and photo names', 'Admin, PI, Team leader, Area manager', () => go('loc')],
   ['Harris matrix', 'The stratigraphic sequence of an area, drawn from the relations of its loci and features; contradictions are named', 'Team leader, Area manager', () => go('matrix')],
   ['My records', 'See, open and edit the records of this device, by kind', 'Everyone: their own records. Team leader: all records (not yet)', () => go('recs')],
   ['Associate records', 'Tie a record to several others, found with filters', 'Everyone who records', null],
@@ -250,7 +319,7 @@ function show(name) {
   document.querySelectorAll('.scr').forEach((s) => s.classList.toggle('on', s.id === 's-' + name));
   document.querySelectorAll('nav div').forEach((n) => n.classList.toggle('on', n.dataset.go === name));
   $('back').style.visibility = name === 'home' || !S.user ? 'hidden' : 'visible'; document.querySelector('nav').style.display = S.user ? '' : 'none';
-  if (name === 'home') { refreshHome(); if (S.name) showMap(); } if (name === 'recs') showRecs(); if (name === 'sync') fullLine(); if (name === 'pick') buildPicker($('pickForms'), (id) => newRecord(null, id), true); if (name === 'fix') fixShow(); if (name === 'matrix') matrixShow(); if (name === 'tools') toolsShow(); if (name === 'sign') signShow(); if (name === 'design') designShow(); if (name === 'sync') numbersShow();
+  if (name === 'home') { refreshHome(); if (S.name) showMap(); } if (name === 'recs') showRecs(); if (name === 'sync') fullLine(); if (name === 'pick') buildPicker($('pickForms'), (id) => newRecord(null, id), true); if (name === 'fix') fixShow(); if (name === 'matrix') matrixShow(); if (name === 'loc') locShow(); if (name === 'tools') toolsShow(); if (name === 'sign') signShow(); if (name === 'design') designShow(); if (name === 'sync') numbersShow();
   window.scrollTo(0, 0);
 }
 function go(name) {
@@ -429,6 +498,8 @@ function geomText(g) { return !g ? '' : '<br>Shape: ' + g.type + (g.area_m2 ? ',
 async function openForm() {
   const d = S.draft, F = formOf(d.form), a = d.auto, ans = d.answers; const recs = (await parsedRecs()).filter((r) => r.id !== d.id);
   const head = () => { $('recTitle').innerHTML = '<b>' + F.name + (ans.code && F.id !== 'area' ? ' · ' + ans.code : '') + '</b>' + (d.editing ? ' · editing' : '') + '<br><span class="sm">' + (F.about || '') + '</span>';
+    if (document.activeElement !== $('placeEdit')) $('placeEdit').value = a.place || '';
+    $('placeEdit').oninput = () => { a.place = $('placeEdit').value.trim() || null; a.place_edited = true; saveDraft(); };
     $('autoBox').innerHTML = '<b>Filled by the app:</b> ' + a.person + ' · ' + a.device_type + '<br>' + (a.lat == null ? 'no position yet' : a.lat.toFixed(5) + ', ' + a.lon.toFixed(5) + ' ±' + a.acc_m + ' m' + (a.alt_m == null ? '' : ' · ' + a.alt_m + ' m')) + '<br>' + recTime(a) + geomText(d.geometry); };
   const box = $('formBox'); box.innerHTML = ''; const wraps = [];
   const changed = () => {
@@ -484,7 +555,7 @@ async function showThumbs() {
     const x = document.createElement('b'); x.textContent = '×'; x.onclick = async () => { if (!confirm('Delete this photo from the record?')) return; S.draft.photos = S.draft.photos.filter((p) => p !== id); await tx('photos', 'readwrite', (o) => o.delete(id)); await saveDraft(); showThumbs(); };
     w.append(im, x); box.appendChild(w); }
 }
-async function attachPhoto(blob, kind) { const { row } = await addPhoto(blob, kind, S.draft.id); S.draft.photos.push(row.id); await saveDraft(); await showThumbs(); }
+async function attachPhoto(blob, kind) { const { row } = await addPhoto(blob, kind, S.draft.id); S.draft.photos.push(row.id); (S.draft.photo_names = S.draft.photo_names || {})[row.id] = row.file_name; await saveDraft(); await showThumbs(); }
 async function reduce(blob, max = 2000) {
   const bmp = await createImageBitmap(blob); const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
   const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
@@ -496,6 +567,8 @@ async function addPhoto(blob, kind, recordId) {
   if (kind !== 'sketch') await writeFile('full', id + '.jpg', blob);
   await writeFile('small', id + '.jpg', small);
   const row = { id, record: recordId, kind, bytes_full: kind === 'sketch' ? 0 : blob.size, bytes_small: small.size, sha_small: await sha256(small), at: new Date().toISOString(), auto: autoFields(), synced: false };
+  if (S.draft && S.draft.id === recordId && S.draft.auto.place !== undefined) { row.auto.place = S.draft.auto.place; row.auto.place_ids = S.draft.auto.place_ids || null; }
+  row.file_name = photoFileName(row.auto, id);
   await put('photos', row); return { row, small };
 }
 async function storeRecord(p, title) { const payload = JSON.stringify(p); await put('records', { id: p.id, payload, sha: await sha256(payload), at: p.auto.time_utc, title, form: p.form, n_photos: (p.photos || []).length, synced: false }); }
@@ -1003,6 +1076,7 @@ async function sync() {
     for (const p of phos) { const ok = cp.get(p.id) === p.sha_small; if (!ok) lostP++; if (p.synced !== ok) { p.synced = ok; await put('photos', p); } }
     const secs = Math.round((Date.now() - t0) / 1000);
     try { const pr = await parsedRecs(); for (const a of Object.keys(S.blocks || {})) if (blockLeft(pr, a, 'unit') < 15 || blockLeft(pr, a, 'basket') < 75) await takeNumbers(a); } catch (e) { /* numbers can be taken at the next sync */ }
+    try { await locSync(); } catch (e) { /* the table of locations is taken at the next sync */ }
     try { if (map) await orthoLook(true); } catch (e) { /* the folder can be looked into at the next sync */ }
     const res = { at: new Date().toISOString(), records: recs.length, photos: phos.length, sent_records: todoR.length, sent_photos: todoP.length, sent_bytes: sentBytes, seconds: secs, missing_records: lostR, missing_photos: lostP };
     await put('kv', res, 'last_sync');
@@ -1159,7 +1233,10 @@ async function wipe() {
   $('who').onclick = () => go('sign');
   if (S.user) ready(); else show('sign');
   document.querySelectorAll('[data-go]').forEach((b) => { b.onclick = () => { if (S.user) go(b.dataset.go); }; });
-  await loadCustomForms(); history.replaceState({ s: 'home' }, '');
+  await loadCustomForms(); await locLoad(); history.replaceState({ s: 'home' }, '');
+  $('locAdd').onclick = () => locEdit(null); $('locSave').onclick = () => locSave(false); $('locRemove').onclick = () => locSave(true); $('locCancel').onclick = () => locShow();
+  $('locUseGps').onclick = () => { if (!S.pos) return alert('No position yet.'); $('locLat').value = S.pos.lat.toFixed(6); $('locLon').value = S.pos.lon.toFixed(6); };
+  $('locRefresh').onclick = async () => { $('locMsg').textContent = 'Working…'; try { const r = await locSync(); locShow(); $('locMsg').textContent = 'Done. Sent ' + r.sent + ', the table now holds ' + r.total + ' locations.'; } catch (e) { $('locMsg').textContent = 'No connection to the server. The table on this device is unchanged.'; } };
   $('back').onclick = () => history.back();
   $('newRec').onclick = () => go('pick');
   $('resume').onclick = async () => { S.draft = await get('kv', 'draft'); if (S.draft) openForm(); };
