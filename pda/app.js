@@ -5,7 +5,7 @@
 // Owner's rule (2026-12-15): the app never tests whether there is a network. It touches the network only when the
 // user presses Sync now or sends the report.
 'use strict';
-const APP_VERSION = 'trial-25';
+const APP_VERSION = '0.26'; // versions are 0.N until the app is stable, then 1.0 (owner, 2026-12-18); before 0.25 they were called trial-N
 const CFG = window.PDA_CONFIG || { code: 'PDA', name: 'PhotoDocoApp', project: 'ZBK' }; // name, mailbox and project: pda-config.js
 const API = 'https://mzjfnyjparfdeiohlxoa.supabase.co/functions/v1/pda-sync';
 const $ = (id) => document.getElementById(id);
@@ -75,7 +75,7 @@ const FORMS = {
     derive: (a, recs) => { if (!a.basket) { a.code = null; return { number: 'choose the basket first' }; } const b = a.basket.split(' ')[0]; a.area = b[3]; if (!a.number || a.of !== b) { a.of = b; a.number = Math.max(0, ...recs.filter((r) => r.form === 'object' && r.answers.of === b).map((r) => r.answers.number || 0)) + 1; } a.code = b + '.' + a.number; return { number: a.code }; },
     title: (a) => a.code + ' · ' + a.type },
   log: { id: 'log', version: 1, name: 'Day log', about: 'Free text: the area manager or team leader describes the events of the day.', fields: [areaField, { key: 'text', label: 'What happened', type: 'text', must: true, rows: 10 } ],
-    title: (a, d) => 'Log · Area ' + a.area + ' · ' + d.auto.time_ub.slice(0, 10) },
+    title: (a, d) => 'Log · Area ' + a.area + ' · ' + recTime(d.auto).slice(0, 10) },
   context: { id: 'context', version: 1, name: 'Survey or other record (test form)', about: 'The test form of the first proof.', fields: [
     { key: 'pit', label: 'Pit', type: 'choice', options: ['1 Street', '2 Structure', '3 City wall', '4 Gate', '5 Canal section'], must: true },
     { key: 'kind', label: 'Type', type: 'chips', options: ['layer', 'fill', 'cut', 'wall', 'floor'], must: true },
@@ -125,13 +125,32 @@ function deviceType() {
   const kind = sys === 'Windows' ? 'laptop' : Math.min(screen.width, screen.height) >= 600 ? 'tablet' : 'phone';
   return kind + ', ' + sys;
 }
-function times(d = new Date()) {
-  const ub = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Ulaanbaatar', dateStyle: 'short', timeStyle: 'short' }).format(d);
-  return { utc: d.toISOString().slice(0, 16).replace('T', ' ') + ' UTC', ub: ub + ' Ulaanbaatar', iso: d.toISOString() };
+// Local time by place (owner, 2026-12-18): only local time is shown and written. The GPS position decides the zone:
+// Mongolia (center and east) is ULAT (UTC+8); Israel is IST (UTC+2) or IDT (UTC+3). The last zone found is kept on the
+// device for the moments with no position; anywhere else the device's own zone is used. The exact instant (iso) is kept
+// inside each record, unseen, so that records of the two countries can be put in one order.
+const TZONES = [{ id: 'Asia/Ulaanbaatar', box: [41.5, 52.2, 96, 120], label: () => 'ULAT' }, { id: 'Asia/Jerusalem', box: [29.4, 33.4, 34.2, 35.95], label: (off) => (off === 180 ? 'IDT' : 'IST') }];
+function zoneNow() {
+  const p = S.pos; let z = null;
+  if (p) z = TZONES.find((x) => p.lat >= x.box[0] && p.lat <= x.box[1] && p.lon >= x.box[2] && p.lon <= x.box[3]) || null;
+  if (z) { try { localStorage.setItem('pda_zone', z.id); } catch (e) { /* private mode */ } return z; }
+  let saved = null; try { saved = localStorage.getItem('pda_zone'); } catch (e) { /* private mode */ }
+  if (!p && saved) { z = TZONES.find((x) => x.id === saved); if (z) return z; }
+  return { id: Intl.DateTimeFormat().resolvedOptions().timeZone, label: () => 'local' };
 }
+function times(d = new Date()) {
+  const z = zoneNow(); let local, name = '';
+  try { local = new Intl.DateTimeFormat('sv-SE', { timeZone: z.id, dateStyle: 'short', timeStyle: 'short' }).format(d);
+    name = (new Intl.DateTimeFormat('en-US', { timeZone: z.id, timeZoneName: 'shortOffset' }).formatToParts(d).find((x) => x.type === 'timeZoneName') || {}).value || ''; }
+  catch (e) { local = new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short', timeStyle: 'short' }).format(d); }
+  const m = /GMT([+-])(\d+)(?::(\d+))?/.exec(name); const off = m ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3] || 0)) : 0;
+  const label = z.label(off, name.replace('GMT', 'UTC') || 'local');
+  return { local: local + ' ' + label, ub: local + ' ' + label, label, zone: z.id, iso: d.toISOString() };
+}
+const recTime = (a) => a.time_local || a.time_ub || '';
 function autoFields() {
   const t = times(); const p = S.pos;
-  return { person: S.name, role: S.role || undefined, device_type: deviceType(), time_utc: t.iso, time_ub: t.ub, app: APP_VERSION,
+  return { person: S.name, role: S.role || undefined, device_type: deviceType(), time_local: t.local, time_zone: t.zone, time_utc: t.iso, app: APP_VERSION,
     lat: p ? p.lat : null, lon: p ? p.lon : null, acc_m: p ? p.acc : null, alt_m: p ? p.alt : null, fix_age_s: p ? Math.round((Date.now() - p.at) / 1000) : null };
 }
 
@@ -177,7 +196,7 @@ const TOOLS = [
   ['Import an orthophoto or map drawing', 'A GeoTIFF, or a picture with its world file, laid on the map at its true place', 'Team leader, Area manager', () => { go('home'); $('plFile').click(); }],
   ['Team orthophoto folder', 'Look in the folder and take an orthophoto; publish one for the whole team (the daily drone orthophoto)', 'Everyone looks and takes; Admin, Team leader and Area manager publish', () => go('home')],
   ['Harris matrix', 'The stratigraphic sequence of an area, drawn from the relations of its loci and features; contradictions are named', 'Team leader, Area manager', () => go('matrix')],
-  ['My records', 'See, open and edit the records of this device, by kind', 'Everyone: their own records. Team leader: all records (not in the trial)', () => go('recs')],
+  ['My records', 'See, open and edit the records of this device, by kind', 'Everyone: their own records. Team leader: all records (not yet)', () => go('recs')],
   ['Associate records', 'Tie a record to several others, found with filters', 'Everyone who records', null],
   ['Create or change a form', 'The form builder: fields, lists, required fields; save as a spreadsheet, load from one', 'Admin, PI', () => openDesign()],
   ['Numbers of this tablet', 'Blocks of locus, feature and basket numbers taken from the cloud for an area', 'Admin, Team leader, Area manager', () => go('sync')],
@@ -225,7 +244,7 @@ function go(name) {
 window.onpopstate = (e) => { if (!busy) show((e.state && e.state.s) || 'home'); };
 function tick() {
   const t = times();
-  $('stClock').textContent = t.ub.slice(11, 16) + ' UB · ' + t.utc.slice(11, 16) + ' UTC';
+  $('stClock').textContent = t.local.slice(11, 16) + ' ' + t.label;
 }
 
 // ---------- space check ----------
@@ -393,7 +412,7 @@ function geomText(g) { return !g ? '' : '<br>Shape: ' + g.type + (g.area_m2 ? ',
 async function openForm() {
   const d = S.draft, F = formOf(d.form), a = d.auto, ans = d.answers; const recs = (await parsedRecs()).filter((r) => r.id !== d.id);
   const head = () => { $('recTitle').innerHTML = '<b>' + F.name + (ans.code && F.id !== 'area' ? ' · ' + ans.code : '') + '</b>' + (d.editing ? ' · editing' : '') + '<br><span class="sm">' + (F.about || '') + '</span>';
-    $('autoBox').innerHTML = '<b>Filled by the app:</b> ' + a.person + ' · ' + a.device_type + '<br>' + (a.lat == null ? 'no position yet' : a.lat.toFixed(5) + ', ' + a.lon.toFixed(5) + ' ±' + a.acc_m + ' m' + (a.alt_m == null ? '' : ' · ' + a.alt_m + ' m')) + '<br>' + a.time_ub + ' · ' + a.time_utc.slice(0, 16).replace('T', ' ') + ' UTC' + geomText(d.geometry); };
+    $('autoBox').innerHTML = '<b>Filled by the app:</b> ' + a.person + ' · ' + a.device_type + '<br>' + (a.lat == null ? 'no position yet' : a.lat.toFixed(5) + ', ' + a.lon.toFixed(5) + ' ±' + a.acc_m + ' m' + (a.alt_m == null ? '' : ' · ' + a.alt_m + ' m')) + '<br>' + recTime(a) + geomText(d.geometry); };
   const box = $('formBox'); box.innerHTML = ''; const wraps = [];
   const changed = () => {
     const shown = F.derive ? F.derive(ans, recs) || {} : {};
@@ -581,8 +600,8 @@ function geoMeasure(pts, closed) {
 const centroid = (pts) => [pts.reduce((a, p) => a + p[0], 0) / pts.length, pts.reduce((a, p) => a + p[1], 0) / pts.length];
 const cpt = (ll) => map.latLngToContainerPoint(ll);
 function plHeaderText() {
-  const bs = PL.recs.filter((r) => r.form === 'basket' && r.answers.area === PL.area && r.auto.time_ub.slice(0, 10) === today()).map((r) => r.answers.number).sort((a, b) => a - b);
-  const us = strat(PL.recs, PL.area).filter((r) => r.auto.time_ub.slice(0, 10) === today());
+  const bs = PL.recs.filter((r) => r.form === 'basket' && r.answers.area === PL.area && recTime(r.auto).slice(0, 10) === today()).map((r) => r.answers.number).sort((a, b) => a - b);
+  const us = strat(PL.recs, PL.area).filter((r) => recTime(r.auto).slice(0, 10) === today());
   return [CFG.project + ' · Daily top plan · Area ' + PL.area + ' · ' + today(), 'First basket: ' + (bs.length ? 'B27' + PL.area + bs[0] : '-') + '   Last basket: ' + (bs.length ? 'B27' + PL.area + bs[bs.length - 1] : '-') + '   Supervisor: ' + S.name,
     'New today: ' + (us.map((r) => r.answers.code).join(', ') || 'none') + (PL.note ? '   · ' + PL.note : '')];
 }
@@ -1094,7 +1113,7 @@ async function wipe() {
   try { root = await navigator.storage.getDirectory(); await (await (await dir('small')).getFileHandle('.probe', { create: true })).createWritable().then((w) => w.close()); } catch (e) { root = null; }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-  $('updApp').onclick = updateApp; $('updMsg').textContent = 'This device has ' + APP_VERSION + '.';
+  $('updApp').onclick = updateApp; $('updMsg').textContent = 'This device has version ' + APP_VERSION + '.';
   S.device = await get('kv', 'device'); if (!S.device) { S.device = uuid(); await put('kv', S.device, 'device'); }
   S.blocks = (await get('kv', 'blocks')) || {};
   S.user = fitUser(await get('kv', 'user') || null); S.name = S.user ? S.user.name : ''; S.role = S.user ? S.user.role : '';
