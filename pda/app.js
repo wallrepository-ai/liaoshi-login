@@ -5,7 +5,7 @@
 // Owner's rule (2026-12-15): the app never tests whether there is a network. It touches the network only when the
 // user presses Sync now or sends the report.
 'use strict';
-const APP_VERSION = 'trial-24';
+const APP_VERSION = 'trial-25';
 const CFG = window.PDA_CONFIG || { code: 'PDA', name: 'PhotoDocoApp', project: 'ZBK' }; // name, mailbox and project: pda-config.js
 const API = 'https://mzjfnyjparfdeiohlxoa.supabase.co/functions/v1/pda-sync';
 const $ = (id) => document.getElementById(id);
@@ -161,8 +161,14 @@ function gpsShow() {
 let busy = false;
 function setBusy(on, text) { busy = on; $('busy').style.display = on ? 'block' : 'none'; if (text) $('busyT').textContent = text; }
 let curScr = 'home', signShow = async () => {}, signSel = {};
-const ROLES = ['Admin', 'Team leader', 'Area manager', 'Expert', 'Team member', 'Viewer'];
-const openDesign = () => { if (S.role !== 'Admin') return alert('Creating and changing forms is for the Admin. Touch your name at the top and sign in as Admin.'); DS = null; go('design'); };
+const ROLES = ['Admin', 'PI', 'Team leader', 'Area manager', 'Expert', 'Team member', 'Viewer'];
+// The user list (trial 25): Admin and PI, and the full rights that go with them, come only from the team list in the
+// cloud, by a sign-in with email and a code. A person who is not on the list signs in as a tester with another role.
+const DEV = ['localhost', '127.0.0.1'].includes(location.hostname); // the machine test signs in without the list
+const LIST_ROLES = ['Admin', 'PI'];
+const isFull = () => !!S.user && (S.user.listed ? S.user.rights === 'full' : DEV && S.role === 'Admin');
+const fitUser = (u) => (!u || u.listed || DEV || !LIST_ROLES.includes(u.role)) ? u : { ...u, role: 'Team member', was: u.role };
+const openDesign = () => { if (!isFull()) return alert('Creating and changing forms is for the Admin and the PI. Touch your name at the top and sign in with your email.'); DS = null; go('design'); };
 // The tools of the app and the roles each is meant for. Shown on the Tools screen; not enforced in the trial.
 const TOOLS = [
   ['New record', 'Area, Square, Locus, Feature, Basket, Object, Day log, designed forms', 'Team leader, Area manager; Expert and Team member: their own forms', () => go('pick')],
@@ -173,9 +179,9 @@ const TOOLS = [
   ['Harris matrix', 'The stratigraphic sequence of an area, drawn from the relations of its loci and features; contradictions are named', 'Team leader, Area manager', () => go('matrix')],
   ['My records', 'See, open and edit the records of this device, by kind', 'Everyone: their own records. Team leader: all records (not in the trial)', () => go('recs')],
   ['Associate records', 'Tie a record to several others, found with filters', 'Everyone who records', null],
-  ['Create or change a form', 'The form builder: fields, lists, required fields; save as a spreadsheet, load from one', 'Admin', () => openDesign()],
+  ['Create or change a form', 'The form builder: fields, lists, required fields; save as a spreadsheet, load from one', 'Admin, PI', () => openDesign()],
   ['Numbers of this tablet', 'Blocks of locus, feature and basket numbers taken from the cloud for an area', 'Admin, Team leader, Area manager', () => go('sync')],
-  ['People on this device', 'Add a person, change the person, remove a person', 'Admin', () => go('sign')],
+  ['People on this device', 'Add a person, change the person, remove a person', 'Admin, PI', () => go('sign')],
   ['Sync', 'Upload records and reduced photos; upload full-size photos', 'Everyone', () => go('sync')],
   ['Request a fix', 'Ask the developer for a fix or a change', 'Everyone', () => go('fix')],
   ['Sign in, change person', 'Another person takes this device; roles and PIN', 'Everyone', () => go('sign')],
@@ -526,7 +532,7 @@ async function fixShow() {
 async function fixSend() {
   const text = $('fixText').value.trim(); const list = (await get('kv', 'fix_requests')) || []; const email = $('fixEmail').value.trim();
   if (text && email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return alert('The email address does not look right. Correct it, or leave it empty.');
-  if (text) { await put('kv', email, 'fix_email'); list.push({ id: uuid(), text, email, at: new Date().toISOString(), app: APP_VERSION, person: S.name, device_type: deviceType(), screen: screen.width + 'x' + screen.height, sent: false }); $('fixText').value = ''; await put('kv', list, 'fix_requests'); }
+  if (text) { await put('kv', email, 'fix_email'); list.push({ id: uuid(), text, email, email_ok: $('fixMailOk').checked, at: new Date().toISOString(), app: APP_VERSION, person: S.name, device_type: deviceType(), screen: screen.width + 'x' + screen.height, sent: false }); $('fixText').value = ''; await put('kv', list, 'fix_requests'); }
   let n = 0; for (const r of list.filter((x) => !x.sent)) { try { await api('report', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ device: S.device, report: { kind: 'fix_request', ...r } }) }); r.sent = true; n++; } catch (e) { break; } }
   await put('kv', list, 'fix_requests'); $('fixMsg').textContent = list.some((x) => !x.sent) ? 'No connection now. The request is kept on this device; press the button again when there is internet.' : n ? 'Sent. The developer reads it, says whether it is simple, and the owner approves before any change.' : ''; fixShow();
 }
@@ -717,7 +723,7 @@ async function orthoImport(files) {
 // ---------- the team's orthophoto folder (trial 20): one device publishes an orthophoto in its app-ready form, every
 // other device looks in the folder, by the user's press, and takes what it needs. The standard orthophotos of the
 // site and each afternoon's drone orthophoto travel this way. ----------
-const CAN_PUBLISH = ['Admin', 'Team leader', 'Area manager'];
+const CAN_PUBLISH = ['Admin', 'PI', 'Team leader', 'Area manager'];
 async function orthoCloudGet(row) {
   const ac = new AbortController(); const timer = setTimeout(() => ac.abort(), 180000);
   try { const r = await fetch(API + '?op=ortho_get&id=' + row.id, { signal: ac.signal }); if (!r.ok) throw new Error('HTTP ' + r.status); const blob = await r.blob(); if ((await sha256(blob)) !== row.sha256) throw new Error('the file arrived damaged');
@@ -1091,17 +1097,27 @@ async function wipe() {
   $('updApp').onclick = updateApp; $('updMsg').textContent = 'This device has ' + APP_VERSION + '.';
   S.device = await get('kv', 'device'); if (!S.device) { S.device = uuid(); await put('kv', S.device, 'device'); }
   S.blocks = (await get('kv', 'blocks')) || {};
-  S.user = await get('kv', 'user') || null; S.name = S.user ? S.user.name : ''; S.role = S.user ? S.user.role : '';
+  S.user = fitUser(await get('kv', 'user') || null); S.name = S.user ? S.user.name : ''; S.role = S.user ? S.user.role : '';
+  if (S.user && S.user.was) { await put('kv', S.user, 'user'); setTimeout(() => alert('The role ' + S.user.was + ' now comes from the team list. You are signed in as Team member. To get your role back, touch your name at the top and sign in with your email.'), 800); }
   if (!(await get('kv', 'battery_start'))) try { const b = await navigator.getBattery(); await put('kv', { level: Math.round(b.level * 100), at: new Date().toISOString() }, 'battery_start'); } catch (e) { /* not offered */ }
   plInit(); plTools();
   const ready = () => { $('who').textContent = S.name + ' · ' + S.role; $('home2').style.display = 'block'; if (gpsWatch === null) startGps(); go('home'); };
   // Sign-in (trial 13): a person, a role and, if wanted, a PIN, kept on this device. The roles prepare the permissions
   // of the real system; in the trial nothing is refused, the Tools list only shows who each tool is meant for.
-  const signIn = async (u) => { if (u.pin && prompt('PIN of ' + u.name) !== u.pin) return alert('The PIN is not right.'); S.user = u; S.name = u.name; S.role = u.role; await put('kv', u, 'user'); await put('kv', u.name, 'name'); ready(); };
+  const signIn = async (u) => { if (u.pin && prompt('PIN of ' + u.name) !== u.pin) return alert('The PIN is not right.'); u = fitUser(u); S.user = u; S.name = u.name; S.role = u.role; await put('kv', u, 'user'); await put('kv', u.name, 'name'); ready(); };
   signShow = async () => { const users = (await get('kv', 'users')) || []; const box = $('signUsers'); box.innerHTML = users.length ? '<h4>People on this device</h4>' : '';
-    for (const u of users) { const b = document.createElement('button'); b.textContent = u.name + ' · ' + u.role + (u.area ? ' · Area ' + u.area : '') + (u.pin ? ' · PIN' : ''); b.onclick = () => signIn(u); box.appendChild(b); if (S.role === 'Admin' && u.name !== S.name) { const x = document.createElement('span'); x.className = 'chip'; x.textContent = 'remove ' + u.name; x.onclick = async () => { if (confirm('Remove ' + u.name + ' from this device? Records stay.')) { await put('kv', users.filter((y) => y.name !== u.name), 'users'); signShow(); } }; box.appendChild(x); } }
+    for (const u of users) { const b = document.createElement('button'); b.textContent = u.name + ' · ' + fitUser(u).role + (u.listed ? ' · team list' : '') + (u.area ? ' · Area ' + u.area : '') + (u.pin ? ' · PIN' : ''); b.onclick = () => signIn(u); box.appendChild(b); if (isFull() && u.name !== S.name) { const x = document.createElement('span'); x.className = 'chip'; x.textContent = 'remove ' + u.name; x.onclick = async () => { if (confirm('Remove ' + u.name + ' from this device? Records stay.')) { await put('kv', users.filter((y) => y.name !== u.name), 'users'); signShow(); } }; box.appendChild(x); } }
     const legacy = await get('kv', 'name'); if (legacy && !$('name').value) $('name').value = legacy;
-    for (const [id, opts, key] of [['signRoles', ROLES, 'role'], ['signAreas', ['-', ...AREAS], 'area']]) { const c0 = $(id); c0.innerHTML = ''; for (const o of opts) { const c = document.createElement('span'); c.className = 'chip'; c.textContent = o; c.onclick = () => { signSel[key] = o; c0.querySelectorAll('.chip').forEach((x) => x.classList.toggle('on', x === c)); }; c0.appendChild(c); } } };
+    for (const [id, opts, key] of [['signRoles', DEV ? ROLES : ROLES.filter((r) => !LIST_ROLES.includes(r)), 'role'], ['signAreas', ['-', ...AREAS], 'area']]) { const c0 = $(id); c0.innerHTML = ''; for (const o of opts) { const c = document.createElement('span'); c.className = 'chip'; c.textContent = o; c.onclick = () => { signSel[key] = o; c0.querySelectorAll('.chip').forEach((x) => x.classList.toggle('on', x === c)); }; c0.appendChild(c); } } };
+  const siSay = (t) => { $('siMsg').textContent = t; }; const siMail = () => $('siEmail').value.trim().toLowerCase();
+  const siPost = async (op, body) => { const r = await fetch(API + '?op=' + op, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ device: S.device, ...body }) }); if (!r.ok) throw new Error('server ' + r.status); return r.json(); };
+  $('siSend').onclick = async () => { const email = siMail(); if (!/^\S+@\S+\.\S+$/.test(email)) return siSay('Type your email address first.'); siSay('Asking for a code…');
+    try { await siPost('signin_start', { email }); $('siStep2').style.display = 'block'; siSay('If this address is on the team list, a code is on its way to it by email. It can take a minute. The code is good for 15 minutes.'); } catch (e) { siSay('No connection to the server. Signing in with email needs internet.'); } };
+  $('siGo').onclick = async () => { const email = siMail(); const code = $('siCode').value.replace(/\D/g, ''); if (code.length !== 6) return siSay('The code has 6 digits.'); siSay('Checking…');
+    try { const r = await siPost('signin_check', { email, code }); if (!r.ok) return siSay('The code is not right, or it is too old, or the address is not on the team list. Ask for a new code, or sign in below as a tester.');
+      const p = r.person; const u = { name: p.short_name || p.full_name, full_name: p.full_name, role: p.role, rights: p.rights, projects: p.projects, email, listed: true, area: '', pin: '' };
+      const users = ((await get('kv', 'users')) || []).filter((x) => x.name !== u.name); users.push(u); await put('kv', users, 'users'); $('siCode').value = ''; $('siStep2').style.display = 'none'; siSay(''); await signIn(u);
+    } catch (e) { siSay('No connection to the server. Signing in with email needs internet.'); } };
   $('saveName').onclick = async () => { const n = $('name').value.trim(); if (!n || !signSel.role) return alert('Give your name and choose your role.'); const u = { name: n, role: signSel.role, area: signSel.area && signSel.area !== '-' ? signSel.area : '', pin: $('pin').value.trim() };
     const users = ((await get('kv', 'users')) || []).filter((x) => x.name !== n); users.push(u); await put('kv', users, 'users'); $('name').value = $('pin').value = ''; signSel = {}; await signIn({ ...u, pin: '' }); S.user = u; await put('kv', u, 'user'); };
   $('who').onclick = () => go('sign');

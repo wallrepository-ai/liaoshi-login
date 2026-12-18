@@ -35,19 +35,25 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
 </style></head><body>
 <div id="busy" style="display:none;position:fixed;top:0;left:0;right:0;z-index:3000;background:#b5532a;color:#fff;padding:16px 14px;font-weight:bold;font-size:18px;text-align:center;line-height:1.35"><span id="busyT"></span></div>
 <div id="top"><span><span id="back" style="visibility:hidden;border:1.5px solid #fff;border-radius:8px;padding:3px 10px;margin-right:10px">‹ Back</span>PDA · trial</span><span id="who"></span></div>
-<div id="st"><span id="stNet">trial-24</span><span id="stGps">GPS: searching</span><span id="stClock"></span></div>
+<div id="st"><span id="stNet">trial-25</span><span id="stGps">GPS: searching</span><span id="stClock"></span></div>
 <main>
 <section class="scr" id="s-sign">
   <h4>Sign in</h4>
   <div class="sm">Who is working on this device now. The name and the role are written on every record.</div>
   <div id="signUsers"></div>
-  <h4>New person on this device</h4>
+  <h4>Sign in with your email (people on the team list)</h4>
+  <div class="sm">Needs internet, once per device. Your name, role and rights come from the team list; after that the app works with no network.</div>
+  <label>Email</label><input type="text" id="siEmail" inputmode="email" autocapitalize="off" autocomplete="email" placeholder="name@example.org">
+  <button id="siSend">Send me a code</button>
+  <div id="siStep2" style="display:none"><label>The 6-digit code from the email</label><input type="text" id="siCode" inputmode="numeric" maxlength="6" placeholder="000000"><button class="p" id="siGo">Sign in</button></div>
+  <div class="sm warn" id="siMsg"></div>
+  <h4>Not on the team list: sign in as a tester</h4>
   <label>Name *</label><input type="text" id="name" placeholder="Name">
   <label>Role *</label><div id="signRoles"></div>
   <label>Area in charge of (area managers)</label><div id="signAreas"></div>
   <label>PIN (optional; asked when this person signs in again)</label><input type="text" id="pin" inputmode="numeric" maxlength="6" placeholder="digits">
   <button class="p" id="saveName">Sign in</button>
-  <div class="sm">In this trial the sign-in stays on the device and nothing is refused. In the real system each person signs in once with internet, and the role decides which tools open (see Tools).</div>
+  <div class="sm">A tester chooses any role except Admin and PI; those two come from the team list. The form builder and the removal of people are for Admin and PI.</div>
 </section>
 <section class="scr" id="s-tools"><a class="btn" href="menu.html" style="text-decoration:none">Menu: about, how to use, install, privacy, contact</a><button id="updApp">Update the app (needs internet)</button><div class="sm" id="updMsg"></div><h4>Tools of PDA</h4><div class="sm">What the app can do and who each tool is meant for. The permissions are shown here; they are not enforced in the trial.</div><div id="toolList"></div></section>
 <section class="scr on" id="s-home">
@@ -155,6 +161,7 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
   <h4>Request a fix or a change to the app</h4>
   <textarea id="fixText" rows="5" placeholder="What does not work, or what should change? Say on which screen."></textarea>
   <label>Your email, for the answer (kept on this device)</label><input type="text" id="fixEmail" inputmode="email" placeholder="name@example.org">
+  <label style="display:flex;gap:8px;align-items:center;font-size:15px;color:#1c2733"><input type="checkbox" id="fixMailOk" checked style="width:22px;height:22px"> I agree to receive emails about this request</label>
   <button class="p" id="fixSend">Send request</button>
   <div class="sm" id="fixMsg"></div>
   <div class="sm">Every request is read by the developer. A simple one that he and the owner both agree on is built into a new version; anything larger is discussed first.</div>
