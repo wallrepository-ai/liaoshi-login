@@ -35,11 +35,12 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
 </style></head><body>
 <div id="busy" style="display:none;position:fixed;top:0;left:0;right:0;z-index:3000;background:#b5532a;color:#fff;padding:16px 14px;font-weight:bold;font-size:18px;text-align:center;line-height:1.35"><span id="busyT"></span></div>
 <div id="top"><span><span id="back" style="visibility:hidden;border:1.5px solid #fff;border-radius:8px;padding:3px 10px;margin-right:10px">‹ Back</span>PDA</span><span id="who"></span></div>
-<div id="st"><div class="r"><span id="stNet">version 0.28</span><span id="stClock"></span></div>
+<div id="st"><div class="r"><span id="stNet">version 0.29</span><span id="stClock"></span></div>
 <div class="r"><span>GPS accuracy<span id="stBar"><i id="stPtr"></i></span><span id="stGps">searching</span></span><span id="stPos"></span></div>
 <div class="r"><b id="stPlace"></b></div>
 <div class="r"><span id="stUp"></span><span id="stInet"></span></div>
-<div class="r"><span id="stStore"></span><span id="stPics"></span></div></div>
+<div class="r"><span id="stStore"></span><span id="stPics"></span></div>
+<div class="r"><span id="stWx" style="cursor:pointer"></span></div></div>
 <main>
 <section class="scr" id="s-sign">
   <h4>Sign in</h4>
@@ -145,6 +146,7 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
   <div class="tb"><button style="width:auto;margin:0;padding:9px 12px" data-skc="#1c2733">Black</button><button style="width:auto;margin:0;padding:9px 12px" data-skc="#c0392b"><span style="color:#c0392b">Red</span></button><button style="width:auto;margin:0;padding:9px 12px" data-skc="#1f4fa8"><span style="color:#1f4fa8">Blue</span></button><button style="width:auto;margin:0;padding:9px 12px" data-skc="#1e7a3c"><span style="color:#1e7a3c">Green</span></button><button style="width:auto;margin:0;padding:9px 12px" data-skc="#ffffff">Eraser</button><button style="width:auto;margin:0;padding:9px 12px" id="skUndo">Undo</button><button style="width:auto;margin:0;padding:9px 12px" id="skClear">Clear</button><button style="width:auto;margin:0;padding:9px 12px" id="skDone" class="sv">Save sketch</button></div>
   <canvas id="sk" width="900" height="1100"></canvas>
 </section>
+<section class="scr" id="s-weather"><iframe id="wxFrame" title="Weather" style="width:100%;border:0;display:block;min-height:70vh"></iframe></section>
 <section class="scr" id="s-recs"><h4>My records</h4><div id="recGroups"></div><div id="recList"></div></section>
 <section class="scr" id="s-loc">
   <h4>Locations</h4>

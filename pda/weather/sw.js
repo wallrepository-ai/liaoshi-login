@@ -1,5 +1,5 @@
 // Service worker of PDA weather: keeps the page, the climate file and the last pictures so that it opens with no network.
-const VERSION = 'weather-2'; // never a name starting "pda-": the app's worker deletes those caches (PDA lane, 2026-12-19)
+const VERSION = 'weather-3'; // never a name starting "pda-": the app's worker deletes those caches (PDA lane, 2026-12-19)
 const FILES = ['./', './index.html', './weather.js', './astro.js', './weather.css', './places.json', './climate.json', './leaflet.js', './leaflet.css', './basemap_mn.json', './basemap_il.json'];
 const IMG_HOSTS = ['gibs.earthdata.nasa.gov', 'view.eumetsat.int', 'www.jma.go.jp', 'opendata.dwd.de'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())); });

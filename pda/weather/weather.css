@@ -38,3 +38,5 @@ table.days td,table.days th{text-align:left}table.th input{width:70px;font:inher
 .isolab{font:11px system-ui;color:#1f3f8f;background:rgba(255,255,255,.8);padding:0 2px;border-radius:2px;white-space:nowrap}
 .hl{font:bold 22px system-ui;white-space:nowrap;text-shadow:0 0 3px #fff,0 0 3px #fff}.hl small{font-size:11px;margin-left:2px}.hl-H{color:#1f4fbf}.hl-L{color:#c8202f}
 .satline{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}
+/* inside PDA (0.29): the app's own header shows the name and the status, so the page's title goes */
+body.inapp header h1{display:none}body.inapp main{padding:4px}

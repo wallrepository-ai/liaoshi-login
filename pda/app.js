@@ -5,7 +5,7 @@
 // Owner's rule (2026-12-15): the app never tests whether there is a network. It touches the network only when the
 // user presses Sync now or sends the report.
 'use strict';
-const APP_VERSION = '0.28'; // versions are 0.N until the app is stable, then 1.0 (owner, 2026-12-18); before 0.25 they were called trial-N
+const APP_VERSION = '0.29'; // versions are 0.N until the app is stable, then 1.0 (owner, 2026-12-18); before 0.25 they were called trial-N
 const CFG = window.PDA_CONFIG || { code: 'PDA', name: 'PhotoDocoApp', project: 'ZBK' }; // name, mailbox and project: pda-config.js
 const API = 'https://mzjfnyjparfdeiohlxoa.supabase.co/functions/v1/pda-sync';
 const $ = (id) => document.getElementById(id);
@@ -257,6 +257,7 @@ async function statusDevice(phos, sp) {
   const ls = await get('kv', 'last_sync');
   $('stUp').textContent = 'Last upload: ' + (ls && ls.at ? times(new Date(ls.at)).local : 'none yet');
   $('stPics').textContent = 'Photos to upload: ' + phos.filter((p) => !p.synced).length;
+  wxLine();
   $('stStore').textContent = 'Free storage: ' + (sp.quota ? (sp.free / 1e9).toFixed(1) + ' GB' : 'not told by the device');
 }
 
@@ -279,6 +280,7 @@ const TOOLS = [
   ['Walk a point, line or area', 'Geometry taken by walking with the GPS', 'Everyone who records', () => go('home')],
   ['Import an orthophoto or map drawing', 'A GeoTIFF, or a picture with its world file, laid on the map at its true place', 'Team leader, Area manager', () => { go('home'); $('plFile').click(); }],
   ['Team orthophoto folder', 'Look in the folder and take an orthophoto; publish one for the whole team (the daily drone orthophoto)', 'Everyone looks and takes; Admin, Team leader and Area manager publish', () => go('home')],
+  ['Weather', 'Forecast, sun and moon, work-day chart, regional map, climate outlook and the season\'s record for ZBK, Ein Gedi and Jerusalem; fetched only when you press Fetch, then kept on the device. Sky observations and the work-day limits for Admin and PI', 'Everyone; observations and limits: Admin, PI', () => go('weather')],
   ['Locations', 'The table of places in four levels (country and site, area, square, point); the place is written into records and photo names', 'Admin, PI, Team leader, Area manager', () => go('loc')],
   ['Harris matrix', 'The stratigraphic sequence of an area, drawn from the relations of its loci and features; contradictions are named', 'Team leader, Area manager', () => go('matrix')],
   ['My records', 'See, open and edit the records of this device, by kind', 'Everyone: their own records. Team leader: all records (not yet)', () => go('recs')],
@@ -310,6 +312,22 @@ async function updateApp() {
   } catch (e) { say('The download did not finish (' + e.message + '). The app stays at ' + APP_VERSION + '. Try again with a better connection.'); }
   finally { b.disabled = false; }
 }
+// ---------- weather (0.29; owner, 2026-12-19: "integrate this weather into the PDA") ----------
+// The Weather screen shows the weather page of lane ZWF (folder weather/, beside the app on the site; source
+// pda/tools/weather/) inside the app. The page asks the app, through pdaWeatherCtx(), for the rights of the person
+// signed in (observations and limits for Admin and PI only), the position and the table of locations. It fetches
+// only on the user's press and keeps the forecast on the device ('pdaw:fc:<place>' in localStorage), so the status
+// block can show the forecast's age without any network.
+window.pdaWeatherCtx = () => ({ full: isFull(), person: S.name, role: S.role, pos: S.pos ? { lat: S.pos.lat, lon: S.pos.lon } : null, locs: LOCS });
+function wxAge() { let at = 0; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith('pdaw:fc:')) { const f = JSON.parse(localStorage.getItem(k) || 'null'); const t = f && f.fetched ? Date.parse(f.fetched) : 0; if (t > at) at = t; } } } catch (e) { /* private mode */ } return at; }
+function wxLine() { const at = wxAge(), el = $('stWx'); if (!el) return; el.onclick = () => go('weather');
+  if (!at) { el.textContent = 'Weather: no forecast on this device'; return; }
+  const h = (Date.now() - at) / 3600000; el.textContent = 'Weather forecast: fetched ' + (h < 1 ? Math.max(1, Math.round(h * 60)) + ' min' : h < 48 ? Math.round(h) + ' h' : Math.round(h / 24) + ' days') + ' ago'; el.style.color = h > 24 ? '#b02a20' : h > 12 ? '#9a6a00' : ''; }
+function weatherShow() {
+  const f = $('wxFrame');
+  if (!f.src) { f.onload = () => { try { const d = f.contentDocument; const fit = () => { f.style.height = Math.max(d.documentElement.scrollHeight, d.body.scrollHeight) + 'px'; }; fit(); if (window.ResizeObserver) new ResizeObserver(fit).observe(d.body); } catch (e) { f.style.height = '85vh'; } }; f.src = 'weather/index.html'; }
+  else { try { f.contentWindow.PDAWeather.refresh(); } catch (e) { /* still loading */ } }
+}
 function toolsShow() { const box = $('toolList'); box.innerHTML = ''; for (const [name, what, who, open] of TOOLS) { const li = document.createElement('div'); li.className = 'li'; li.innerHTML = '<span><b>' + name + '</b><br><span class="sm">' + what + '<br>For: ' + who + '</span></span><span class="sm">' + (open ? 'open ›' : 'inside each record') + '</span>'; if (open) li.onclick = open; box.appendChild(li); } }
 function show(name) {
   if (name === 'rec' && !S.draft) name = 'home'; if (!S.user) name = 'sign';
@@ -319,7 +337,7 @@ function show(name) {
   document.querySelectorAll('.scr').forEach((s) => s.classList.toggle('on', s.id === 's-' + name));
   document.querySelectorAll('nav div').forEach((n) => n.classList.toggle('on', n.dataset.go === name));
   $('back').style.visibility = name === 'home' || !S.user ? 'hidden' : 'visible'; document.querySelector('nav').style.display = S.user ? '' : 'none';
-  if (name === 'home') { refreshHome(); if (S.name) showMap(); } if (name === 'recs') showRecs(); if (name === 'sync') fullLine(); if (name === 'pick') buildPicker($('pickForms'), (id) => newRecord(null, id), true); if (name === 'fix') fixShow(); if (name === 'matrix') matrixShow(); if (name === 'loc') locShow(); if (name === 'tools') toolsShow(); if (name === 'sign') signShow(); if (name === 'design') designShow(); if (name === 'sync') numbersShow();
+  if (name === 'home') { refreshHome(); if (S.name) showMap(); } if (name === 'recs') showRecs(); if (name === 'sync') fullLine(); if (name === 'pick') buildPicker($('pickForms'), (id) => newRecord(null, id), true); if (name === 'fix') fixShow(); if (name === 'matrix') matrixShow(); if (name === 'loc') locShow(); if (name === 'tools') toolsShow(); if (name === 'weather') weatherShow(); if (curScr !== 'weather') wxLine(); if (name === 'sign') signShow(); if (name === 'design') designShow(); if (name === 'sync') numbersShow();
   window.scrollTo(0, 0);
 }
 function go(name) {

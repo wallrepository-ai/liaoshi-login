@@ -11,6 +11,18 @@
     set: (k, v) => { try { localStorage.setItem(LS + k, JSON.stringify(v)); return true; } catch (e) { return false; } },
   };
   let PLACES = [], CLIMATE = null, place = null;
+  // Inside PDA (version 0.29, PDA lane): the app shows this page in its Weather screen and lends it, through
+  // window.parent.pdaWeatherCtx(), the signed-in person's rights (Admin and PI from pda.people, isFull() in app.js),
+  // the device's position and the table of locations. The checkbox then goes, the sites come from the locations at
+  // their exact positions, and the place nearest the device opens first. Alone, the page works as before.
+  const APP = (() => { try { return window.parent !== window && typeof window.parent.pdaWeatherCtx === 'function' ? window.parent.pdaWeatherCtx : null; } catch (e) { return null; } })();
+  const ctx = () => { try { return APP ? APP() || {} : {}; } catch (e) { return {}; } };
+  const isAdmin = () => (APP ? !!ctx().full : store.get('admin', false));
+  const kmTo = (a, b, c, d) => { const r = Math.PI / 180, x = (d - b) * r * Math.cos((a + c) * r / 2), y = (c - a) * r; return Math.sqrt(x * x + y * y) * 6371; };
+  function appSites() { // the team's locations (levels 1 and 2, not withdrawn) within 60 km of each forecast place
+    const locs = (ctx().locs || []).filter((l) => !l.withdrawn && l.level <= 2 && l.lat != null && l.lon != null);
+    for (const p of PLACES) { const near = locs.filter((l) => kmTo(p.lat, p.lon, +l.lat, +l.lon) <= 60); if (near.length) p.sites = near.map((l, i) => ({ name: l.name, lat: +l.lat, lon: +l.lon, side: i % 2 ? 'w' : undefined })); }
+  }
 
   // ---------- thresholds the team can edit (requirement: a small table, as PDA forms are) ----------
   const DEFAULT_TH = [
@@ -492,7 +504,7 @@
     return c.toDataURL('image/jpeg', 0.8);
   }
   function renderObs() {
-    const admin = store.get('admin', false), el = $('#obs');
+    const admin = isAdmin(), el = $('#obs');
     $('#obs-sec').style.display = admin || OBS.some((x) => x.place === place.key) ? '' : 'none';
     const sel = (n) => `<select name="${n}">${OBS_CHOICES[n].map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('')}</select>`;
     const mine = OBS.filter((x) => x.place === place.key).slice(0, 10);
@@ -614,6 +626,7 @@
   function render() {
     CURRENT = store.get('fc:' + place.key, null);
     renderHeader(CURRENT); renderSky(); regional(); renderClimate(); renderHistory(); renderObs();
+    const thSec = $('#thresholds').closest('section'); if (thSec) thSec.style.display = APP && !isAdmin() ? 'none' : ''; // the limits: Admin and PI only inside PDA
     const need = ['#now', '#work', '#today', '#week'];
     if (!CURRENT) { need.forEach((s) => { $(s).innerHTML = '<p class="small">Fetch a forecast to see this.</p>'; }); return; }
     const rows = hourRows(CURRENT); applyObs(rows);
@@ -634,19 +647,21 @@
   async function init() {
     PLACES = await (await fetch('places.json')).json();
     try { CLIMATE = await (await fetch('climate.json')).json(); } catch (e) { CLIMATE = null; }
-    const want = new URLSearchParams(location.search).get('place') || store.get('place', 'zbk');
+    if (APP) appSites();
+    const pos = ctx().pos, near = pos ? PLACES.slice().sort((a, b) => kmTo(pos.lat, pos.lon, a.lat, a.lon) - kmTo(pos.lat, pos.lon, b.lat, b.lon))[0] : null;
+    const want = new URLSearchParams(location.search).get('place') || (near && kmTo(pos.lat, pos.lon, near.lat, near.lon) < 150 ? near.key : null) || store.get('place', 'zbk');
     place = PLACES.find((p) => p.key === want) || PLACES[0];
     $('#places').innerHTML = PLACES.map((p) => `<button data-p="${p.key}" class="${p.key === place.key ? 'on' : ''}">${esc(p.name)}</button>`).join('');
     document.querySelectorAll('#places [data-p]').forEach((b) => { b.onclick = () => { place = PLACES.find((p) => p.key === b.dataset.p); store.set('place', place.key); document.querySelectorAll('#places button').forEach((x) => x.classList.toggle('on', x === b)); render(); }; });
     $('#fetch').onclick = refresh;
     $('#fetch-all').onclick = async () => { const keep = place; for (const p of PLACES) { place = p; await refresh(); } place = keep; render(); };
-    $('#admin').checked = store.get('admin', false);
-    $('#admin').onchange = (e) => { store.set('admin', e.target.checked); render(); };
+    if (APP) { document.body.classList.add('inapp'); $('#admin').closest('.row').style.display = 'none'; }
+    else { $('#admin').checked = store.get('admin', false); $('#admin').onchange = (e) => { store.set('admin', e.target.checked); render(); }; }
     await Promise.all(PLACES.map((p) => loadBasemap(regionOf(p))));
     await loadObs(); renderThresholds(); render();
     setInterval(() => renderHeader(CURRENT), 30000);
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   }
-  window.PDAWeather = { judgeHour, workDays, scoreColor };
+  window.PDAWeather = { judgeHour, workDays, scoreColor, refresh: () => { if (place) { if (APP) appSites(); render(); } } };
   document.addEventListener('DOMContentLoaded', init);
 })();
