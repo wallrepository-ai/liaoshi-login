@@ -1,5 +1,5 @@
 // Service worker of PDA: keeps the app's own files on the device so that it opens with no network.
-const VERSION = 'pda-0.29'; // the cache name: 'pda-' and the app version
+const VERSION = 'pda-0.30'; // the cache name: 'pda-' and the app version
 const FILES = ['./', './index.html', './app.js', './pda-config.js', './menu.html', './about.html', './how-to-use.html', './install.html', './privacy.html', './contact.html', './versions.html', './pages.css', './pages.js', './leaflet.js', './geotiff.js', './leaflet.css', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 // The weather page's files (0.29): kept too, so that Weather opens with no network even before its own worker
 // (weather/sw.js, caches named 'weather-...') has run; each is optional, so a copy of the app without the folder still installs.

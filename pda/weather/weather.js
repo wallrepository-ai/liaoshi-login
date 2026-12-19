@@ -268,13 +268,13 @@
     $('#thresholds').innerHTML = '<div class="hscroll"><table class="th"><tr><th>Factor</th><th>Caution</th><th>Stop</th><th></th></tr>' + th.map((t) => t.caution === undefined
       ? `<tr><td>${esc(t.label)}</td><td colspan="2"><input data-k="${t.key}" data-f="value" type="number" value="${t.value}" step="1"></td><td>${t.unit}</td></tr>`
       : `<tr><td>${esc(t.label)} <span class="small">(${t.dir})</span></td><td><input data-k="${t.key}" data-f="caution" type="number" value="${t.caution}" step="any"></td><td><input data-k="${t.key}" data-f="stop" type="number" value="${t.stop}" step="any"></td><td>${t.unit}</td></tr>`).join('') +
-      '</table></div><button id="th-save">Save limits</button> <button id="th-reset" class="ghost">Back to defaults</button>';
+      '</table></div><button id="th-save">Save limits</button> <button id="th-reset" class="ghost">Back to defaults</button>' + (APP ? ' <span id="th-msg" class="small">The limits are the team\'s: a change here goes to every device at its next Sync.</span>' : '');
     $('#th-save').onclick = () => {
       const s = {};
       document.querySelectorAll('#thresholds input').forEach((i) => { (s[i.dataset.k] = s[i.dataset.k] || {})[i.dataset.f] = +i.value; });
-      store.set('th', s); render();
+      store.set('th', s); shareLimits(); render();
     };
-    $('#th-reset').onclick = () => { store.set('th', {}); renderThresholds(); render(); };
+    $('#th-reset').onclick = () => { store.set('th', {}); shareLimits(); renderThresholds(); render(); };
   }
 
   // ---------- regional window ----------
@@ -532,7 +532,7 @@
         const photos = []; for (const file of f.photos.files) photos.push(await shrink(file));
         const t = new Date().toISOString(), rows = CURRENT ? hourRows(CURRENT) : [];
         const near = rows.length ? rows.reduce((a, r) => (Math.abs(r.at - new Date(t)) < Math.abs(a.at - new Date(t)) ? r : a), rows[0]) : null;
-        const o = { id: place.key + '-' + t, place: place.key, t, by: 'Admin or PI', okta: +fd.get('okta'), cloud: fd.get('cloud'), precip: fd.get('precip'), thunder: !!fd.get('thunder'),
+        const o = { id: place.key + '-' + t, place: place.key, t, by: (APP && ctx().person) || 'Admin or PI', okta: +fd.get('okta'), cloud: fd.get('cloud'), precip: fd.get('precip'), thunder: !!fd.get('thunder'),
           wind: fd.get('wind'), dust: fd.get('dust'), vis: fd.get('vis'), temp: fd.get('temp'), note: fd.get('note').trim(), photos,
           model: near ? { temp: near.temp, cloud: near.cloud, code: near.code, at: near.t } : null };
         await idbTx('readwrite', (s) => s.put(o)); await loadObs(); render();
@@ -623,6 +623,12 @@
 
   // ---------- main ----------
   let CURRENT = null;
+  // Inside PDA (0.30) the limits are the team's: a change is marked, and the app sends it to the cloud (at once when it
+  // can, else at the next Sync); every Sync brings the team's limits back into this store.
+  function shareLimits() {
+    if (!APP) return; store.set('th_dirty', true); const m = $('#th-msg');
+    try { const f = window.parent.pdaWxLimitsSaved; if (f) { if (m) m.textContent = 'Sending to the team…'; f().then((r) => { const n = $('#th-msg'); if (n) n.textContent = 'Saved, ' + r + '.'; }); } } catch (e) { /* the app sends it at the next Sync */ }
+  }
   function render() {
     CURRENT = store.get('fc:' + place.key, null);
     renderHeader(CURRENT); renderSky(); regional(); renderClimate(); renderHistory(); renderObs();

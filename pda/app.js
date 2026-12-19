@@ -5,7 +5,7 @@
 // Owner's rule (2026-12-15): the app never tests whether there is a network. It touches the network only when the
 // user presses Sync now or sends the report.
 'use strict';
-const APP_VERSION = '0.29'; // versions are 0.N until the app is stable, then 1.0 (owner, 2026-12-18); before 0.25 they were called trial-N
+const APP_VERSION = '0.30'; // versions are 0.N until the app is stable, then 1.0 (owner, 2026-12-18); before 0.25 they were called trial-N
 const CFG = window.PDA_CONFIG || { code: 'PDA', name: 'PhotoDocoApp', project: 'ZBK' }; // name, mailbox and project: pda-config.js
 const API = 'https://mzjfnyjparfdeiohlxoa.supabase.co/functions/v1/pda-sync';
 const $ = (id) => document.getElementById(id);
@@ -287,6 +287,7 @@ const TOOLS = [
   ['Associate records', 'Tie a record to several others, found with filters', 'Everyone who records', null],
   ['Create or change a form', 'The form builder: fields, lists, required fields; save as a spreadsheet, load from one', 'Admin, PI', () => openDesign()],
   ['Numbers of this tablet', 'Blocks of locus, feature and basket numbers taken from the cloud for an area', 'Admin, Team leader, Area manager', () => go('sync')],
+  ['Team list (people and roles)', 'Add a person to the team, change a role or projects, remove a person; the list behind sign-in by email', 'Admin, PI', () => go('people')],
   ['People on this device', 'Add a person, change the person, remove a person', 'Admin, PI', () => go('sign')],
   ['Sync', 'Upload records and reduced photos; upload full-size photos', 'Everyone', () => go('sync')],
   ['Request a fix', 'Ask the developer for a fix or a change', 'Everyone', () => go('fix')],
@@ -323,6 +324,76 @@ function wxAge() { let at = 0; try { for (let i = 0; i < localStorage.length; i+
 function wxLine() { const at = wxAge(), el = $('stWx'); if (!el) return; el.onclick = () => go('weather');
   if (!at) { el.textContent = 'Weather: no forecast on this device'; return; }
   const h = (Date.now() - at) / 3600000; el.textContent = 'Weather forecast: fetched ' + (h < 1 ? Math.max(1, Math.round(h * 60)) + ' min' : h < 48 ? Math.round(h) + ' h' : Math.round(h / 24) + ' days') + ' ago'; el.style.color = h > 24 ? '#b02a20' : h > 12 ? '#9a6a00' : ''; }
+// The weather page keeps its sky observations in IndexedDB 'pdaw' (store 'obs', photos as reduced JPEG data) and the
+// season's record in localStorage ('pdaw:hist:<place>', one entry per day). At Sync now they go up as records of the
+// forms 'sky_observation' and 'weather_day' (0.30; section 9 item 5 of ZWF_WEATHER_DESIGN.md), with ids derived from
+// their own keys, so a day sent again replaces itself in the cloud and nothing is doubled.
+async function uuidFrom(s) { const h = await sha256(s); return h.slice(0, 8) + '-' + h.slice(8, 12) + '-5' + h.slice(13, 16) + '-8' + h.slice(17, 20) + '-' + h.slice(20, 32); }
+function wxObsAll() { return new Promise((res) => { let r; try { r = indexedDB.open('pdaw', 1); } catch (e) { return res([]); }
+  r.onupgradeneeded = () => r.result.createObjectStore('obs', { keyPath: 'id' });
+  r.onsuccess = () => { try { const q = r.result.transaction('obs', 'readonly').objectStore('obs').getAll(); q.onsuccess = () => { res(q.result || []); r.result.close(); }; q.onerror = () => res([]); } catch (e) { res([]); } };
+  r.onerror = () => res([]); }); }
+async function wxItems() {
+  const recs = [], photos = [];
+  for (const o of await wxObsAll()) {
+    const id = await uuidFrom('sky:' + o.id), ph = [];
+    for (let i = 0; i < (o.photos || []).length; i++) { const blob = await (await fetch(o.photos[i])).blob(); const pid = await uuidFrom('skyphoto:' + o.id + ':' + i); photos.push({ id: pid, sha: await sha256(blob), blob, record: id }); ph.push(pid); }
+    const { photos: _p, ...rest } = o; const auto = { person: o.by && o.by !== 'Admin or PI' ? o.by : S.name, device: S.device, device_type: deviceType(), app: APP_VERSION, time_utc: o.t };
+    const payload = JSON.stringify({ id, form: 'sky_observation', auto, observation: rest, photos: ph }); recs.push({ id, sha: await sha256(payload), payload });
+  }
+  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (!k || !k.startsWith('pdaw:hist:')) continue; const place = k.slice(10), h = JSON.parse(localStorage.getItem(k) || '{}');
+    for (const date of Object.keys(h)) { const id = await uuidFrom('wxday:' + place + ':' + date); const payload = JSON.stringify({ id, form: 'weather_day', place, date, day: h[date], auto: { device: S.device, app: APP_VERSION } }); recs.push({ id, sha: await sha256(payload), payload }); } } } catch (e) { /* private mode */ }
+  return { recs, photos };
+}
+async function wxSend(hr, hp) {
+  const it = await wxItems(); const todoR = it.recs.filter((r) => hr.get(r.id) !== r.sha), todoP = it.photos.filter((p) => hp.get(p.id) !== p.sha);
+  for (let i = 0; i < todoR.length; i += 100) await api('records', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ device: S.device, person: S.name, records: todoR.slice(i, i + 100).map((r) => ({ id: r.id, sha256: r.sha, payload: r.payload })) }) });
+  for (const p of todoP) { let tries = 0; for (;;) { try { await api('photo', { method: 'POST', headers: { 'content-type': 'image/jpeg' }, body: p.blob }, { device: S.device, id: p.id, record: p.record, sha: p.sha }); break; } catch (e) { if (++tries >= 3) throw e; await sleep(2000 * tries); } } }
+  return { recs: it.recs, photos: it.photos, sentR: todoR.length, sentP: todoP.length };
+}
+// The work-day limits are the team's (0.30): kept in the cloud (pda.config 'weather_limits'), changed only by the Admin
+// and the PI. The weather page saves a change on the device and marks it ('pdaw:th_dirty'); the app sends it at once
+// when it can, else at the next Sync, and every Sync takes the team's limits back into the page's store ('pdaw:th').
+async function wxLimitsSync() {
+  let dirty = false; try { dirty = localStorage.getItem('pdaw:th_dirty') === 'true'; } catch (e) { return; }
+  if (dirty && isFull() && S.user.token) { await api('wx_limits_put', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ device: S.device, token: S.user.token, limits: JSON.parse(localStorage.getItem('pdaw:th') || '{}') }) }); localStorage.removeItem('pdaw:th_dirty'); dirty = false; }
+  if (dirty) return; // a change made here that could not be sent stays until it can
+  const r = await api('wx_limits'); localStorage.setItem('pdaw:th', JSON.stringify(r.limits || {}));
+}
+window.pdaWxLimitsSaved = () => wxLimitsSync().then(() => 'shared', (e) => 'kept on this device (' + e.message + '); it is sent at the next Sync');
+window.pdaWxCanShare = () => isFull() && !!(S.user && S.user.token);
+// ---------- the team list (0.30; fix request 51, owner 2026-12-19: "I am administrator I should be able to add change roles add people remove people") ----------
+let PPL = [], pplEd = null, pplMe = null;
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const pplPost = (op, body) => api(op, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ device: S.device, token: S.user.token, ...body }) });
+async function pplShow() {
+  const msg = $('pplMsg'), box = $('pplList'); $('pplForm').style.display = 'none'; box.innerHTML = ''; $('pplAdd').style.display = 'none';
+  if (!isFull()) { msg.textContent = 'The team list is for the Admin and the PI.'; return; }
+  if (!S.user.token) { msg.textContent = 'To change the team list, sign in once more with your email and the code it receives (touch your name at the top, then "Sign in with your email"). Since version 0.30 the server asks for that sign-in, so that only the Admin and the PI can change the list.'; return; }
+  msg.textContent = 'Reading the team list…';
+  try { const r = await pplPost('people_list', {}); PPL = r.people || []; pplMe = r.me; msg.textContent = ''; } catch (e) { msg.textContent = 'Could not read the list: ' + e.message + '.'; return; }
+  $('pplAdd').style.display = '';
+  for (const p of PPL) { const li = document.createElement('div'); li.className = 'li';
+    li.innerHTML = '<span><b>' + esc(p.short_name) + '</b>' + (p.full_name && p.full_name !== p.short_name ? ' · ' + esc(p.full_name) : '') + ' · ' + esc(p.role) + (p.active ? '' : ' <span class="warn">removed</span>') + '<br><span class="sm">' + esc(p.email) + ' · ' + ((p.projects || []).join(', ') || 'no project') + (p.note ? ' · ' + esc(p.note) : '') + '</span></span><span class="sm">change ›</span>';
+    li.onclick = () => pplEdit(p); box.appendChild(li); }
+}
+function pplEdit(p) {
+  pplEd = p ? { ...p } : { id: null, full_name: '', short_name: '', email: '', role: 'Team member', projects: ['ZBK'], active: true, note: '' };
+  $('pplForm').style.display = 'block'; $('pplFormT').textContent = p ? 'Change: ' + p.short_name : 'New person';
+  $('pplFull').value = pplEd.full_name || ''; $('pplShort').value = pplEd.short_name || ''; $('pplEmail').value = pplEd.email || ''; $('pplNote').value = pplEd.note || '';
+  const rb = $('pplRole'); rb.innerHTML = ''; for (const r of ROLES) { const c = document.createElement('span'); c.className = 'chip' + (r === pplEd.role ? ' on' : ''); c.textContent = r; c.onclick = () => { pplEd.role = r; rb.querySelectorAll('.chip').forEach((x) => x.classList.toggle('on', x === c)); }; rb.appendChild(c); }
+  const pb = $('pplProj'); pb.innerHTML = ''; for (const pr of ['ZBK', 'EGA']) { const c = document.createElement('span'); c.className = 'chip' + ((pplEd.projects || []).includes(pr) ? ' on' : ''); c.textContent = pr; c.onclick = () => { const s = new Set(pplEd.projects || []); if (s.has(pr)) s.delete(pr); else s.add(pr); pplEd.projects = [...s]; c.classList.toggle('on'); }; pb.appendChild(c); }
+  const a = $('pplActive'); a.style.display = p ? '' : 'none'; a.textContent = pplEd.active ? 'Remove from the team' : 'Bring back to the team';
+  $('pplForm').scrollIntoView();
+}
+async function pplSave(toggle) {
+  const x = { ...pplEd, full_name: $('pplFull').value.trim(), short_name: $('pplShort').value.trim(), email: $('pplEmail').value.trim().toLowerCase(), note: $('pplNote').value.trim() };
+  if (toggle) { if (x.active && !confirm('Remove ' + x.short_name + ' from the team? They can no longer sign in with their email. Their records stay.')) return; x.active = !x.active; }
+  if (!x.short_name || !/^\S+@\S+\.\S+$/.test(x.email)) return alert('A short name and an email address are needed.');
+  $('pplMsg').textContent = 'Saving…';
+  try { await pplPost('people_put', { person: x }); await pplShow(); $('pplMsg').textContent = 'Saved: ' + x.short_name + ', ' + x.role + (x.active ? '' : ' (removed from the team)') + '.'; }
+  catch (e) { $('pplMsg').textContent = 'Not saved: ' + e.message; }
+}
 function weatherShow() {
   const f = $('wxFrame');
   if (!f.src) { f.onload = () => { try { const d = f.contentDocument; const fit = () => { f.style.height = Math.max(d.documentElement.scrollHeight, d.body.scrollHeight) + 'px'; }; fit(); if (window.ResizeObserver) new ResizeObserver(fit).observe(d.body); } catch (e) { f.style.height = '85vh'; } }; f.src = 'weather/index.html'; }
@@ -337,7 +408,7 @@ function show(name) {
   document.querySelectorAll('.scr').forEach((s) => s.classList.toggle('on', s.id === 's-' + name));
   document.querySelectorAll('nav div').forEach((n) => n.classList.toggle('on', n.dataset.go === name));
   $('back').style.visibility = name === 'home' || !S.user ? 'hidden' : 'visible'; document.querySelector('nav').style.display = S.user ? '' : 'none';
-  if (name === 'home') { refreshHome(); if (S.name) showMap(); } if (name === 'recs') showRecs(); if (name === 'sync') fullLine(); if (name === 'pick') buildPicker($('pickForms'), (id) => newRecord(null, id), true); if (name === 'fix') fixShow(); if (name === 'matrix') matrixShow(); if (name === 'loc') locShow(); if (name === 'tools') toolsShow(); if (name === 'weather') weatherShow(); if (curScr !== 'weather') wxLine(); if (name === 'sign') signShow(); if (name === 'design') designShow(); if (name === 'sync') numbersShow();
+  if (name === 'home') { refreshHome(); if (S.name) showMap(); } if (name === 'recs') showRecs(); if (name === 'sync') fullLine(); if (name === 'pick') buildPicker($('pickForms'), (id) => newRecord(null, id), true); if (name === 'fix') fixShow(); if (name === 'matrix') matrixShow(); if (name === 'loc') locShow(); if (name === 'tools') toolsShow(); if (name === 'weather') weatherShow(); if (name === 'people') pplShow(); if (curScr !== 'weather') wxLine(); if (name === 'sign') signShow(); if (name === 'design') designShow(); if (name === 'sync') numbersShow();
   window.scrollTo(0, 0);
 }
 function go(name) {
@@ -651,17 +722,29 @@ async function assocList() {
     li.onclick = () => { if (on) d.assoc = d.assoc.filter((x) => x.id !== r.id); else d.assoc.push({ id: r.id, title: recTitle(r), form: r.form }); saveDraft(); assocList(); }; box.appendChild(li); }
 }
 // ---------- request a fix: written in the app, sent by the user's press, read and answered by the developer ----------
+let fixType = 'fix';
+// Files attached to a request (0.30): screenshots and pictures, kept on the device with the request until it is sent.
+// A picture over 4 MB is reduced to 2,000 pixels (JPEG); a PNG screenshot under that stays as it is, sharp.
+async function fixPrep(file) {
+  if (file.size <= 4e6 && /^image\/(png|jpeg)$/.test(file.type)) return { blob: file, type: file.type, name: file.name };
+  const img = await createImageBitmap(file), k = Math.min(1, 2000 / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return { blob: await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.85)), type: 'image/jpeg', name: file.name };
+}
 async function fixShow() {
   if (!$('fixEmail').value) $('fixEmail').value = (await get('kv', 'fix_email')) || '';
   const list = (await get('kv', 'fix_requests')) || []; const box = $('fixList'); box.innerHTML = list.length ? '' : '<div class="sm">No requests yet.</div>';
-  for (const r of [...list].reverse()) box.insertAdjacentHTML('beforeend', '<div class="li"><span>' + r.text.replace(/</g, '&lt;') + '<br><span class="sm">' + r.at.slice(0, 16).replace('T', ' ') + ' UTC · ' + r.app + '</span></span><span class="' + (r.sent ? 'ok' : 'warn') + '">' + (r.sent ? 'sent' : 'waiting to be sent') + '</span></div>');
+  for (const r of [...list].reverse()) box.insertAdjacentHTML('beforeend', '<div class="li"><span>' + (r.type === 'question' ? '<b>Question:</b> ' : '') + r.text.replace(/</g, '&lt;') + '<br><span class="sm">' + times(new Date(r.at)).local.slice(0, 16) + ' · ' + r.app + ((r.files || r.attachments || []).length ? ' · ' + (r.files || r.attachments).length + ' attached' : '') + '</span></span><span class="' + (r.sent ? 'ok' : 'warn') + '">' + (r.sent ? 'sent' : 'waiting to be sent') + '</span></div>');
 }
 async function fixSend() {
   const text = $('fixText').value.trim(); const list = (await get('kv', 'fix_requests')) || []; const email = $('fixEmail').value.trim();
   if (text && email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return alert('The email address does not look right. Correct it, or leave it empty.');
-  if (text) { await put('kv', email, 'fix_email'); list.push({ id: uuid(), text, email, email_ok: $('fixMailOk').checked, at: new Date().toISOString(), app: APP_VERSION, person: S.name, device_type: deviceType(), screen: screen.width + 'x' + screen.height, sent: false }); $('fixText').value = ''; await put('kv', list, 'fix_requests'); }
-  let n = 0; for (const r of list.filter((x) => !x.sent)) { try { await api('report', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ device: S.device, report: { kind: 'fix_request', ...r } }) }); r.sent = true; n++; } catch (e) { break; } }
-  await put('kv', list, 'fix_requests'); $('fixMsg').textContent = list.some((x) => !x.sent) ? 'No connection now. The request is kept on this device; press the button again when there is internet.' : n ? 'Sent. The developer reads it, says whether it is simple, and the owner approves before any change.' : ''; fixShow();
+  if (fixType === 'question' && text && !email) return alert('A question is answered by email: type your email address.');
+  if (text) { const files = []; for (const f of [...$('fixFiles').files].slice(0, 3)) { try { files.push(await fixPrep(f)); } catch (e) { /* not a picture */ } }
+    await put('kv', email, 'fix_email'); list.push({ id: uuid(), type: fixType, text, email, email_ok: $('fixMailOk').checked, at: new Date().toISOString(), app: APP_VERSION, person: S.name, role: S.role, device_type: deviceType(), screen: screen.width + 'x' + screen.height, files, sent: false }); $('fixText').value = ''; $('fixFiles').value = ''; $('fixFilesT').textContent = ''; await put('kv', list, 'fix_requests'); }
+  let n = 0; for (const r of list.filter((x) => !x.sent)) { try {
+    r.attachments = r.attachments || []; for (let i = r.attachments.length; i < (r.files || []).length; i++) { const f = r.files[i]; const sha = await sha256(f.blob); const a = await api('attach', { method: 'POST', headers: { 'content-type': f.type }, body: f.blob }, { device: S.device, req: r.id, n: i, sha, type: f.type }); r.attachments.push({ key: a.key, name: f.name, bytes: a.bytes }); }
+    const { files, sent, ...rep } = r; await api('report', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ device: S.device, report: { kind: 'fix_request', ...rep } }) }); r.sent = true; delete r.files; n++; } catch (e) { break; } }
+  await put('kv', list, 'fix_requests'); $('fixMsg').textContent = list.some((x) => !x.sent) ? 'No connection now. The request is kept on this device, with its pictures; press the button again when there is internet.' : n ? 'Sent. A copy comes to your email. A question is answered by email, usually within the hour.' : ''; fixShow();
 }
 async function loadCustomForms() { for (const c of (await get('kv', 'custom_forms')) || []) FORMS[c.id] = customForm(c); }
 // ---------- camera inside the app, so that there is always a way back without a photo ----------
@@ -1086,12 +1169,15 @@ async function sync() {
       sentBytes += f.size; n++; const doneP = phos.length - todoP.length + n; $('pPho').style.width = Math.round(100 * doneP / phos.length) + '%'; $('pPhoT').textContent = 'Reduced photos and sketches ' + doneP + ' of ' + phos.length + ' in the cloud (sent now: ' + n + ', ' + mb(sentBytes) + ')';
     }
     if (!todoP.length) { $('pPho').style.width = '100%'; $('pPhoT').textContent = 'Reduced photos and sketches: nothing new'; }
+    let wx = null, wxErr = ''; try { msg.textContent = 'Sending the weather records…'; wx = await wxSend(hr, hp); } catch (e) { wxErr = e.message; }
     msg.textContent = 'Checking every item against the cloud…';
     have = await api('have', {}, { device: S.device });
     const cr = new Map(have.records.map((r) => [r.id, r.sha256])), cp = new Map(have.photos.map((p) => [p.id, p.sha256]));
     let lostR = 0, lostP = 0;
     for (const r of recs) { const ok = cr.get(r.id) === r.sha; if (!ok) lostR++; if (r.synced !== ok) { r.synced = ok; await put('records', r); } }
     for (const p of phos) { const ok = cp.get(p.id) === p.sha_small; if (!ok) lostP++; if (p.synced !== ok) { p.synced = ok; await put('photos', p); } }
+    let wxLost = 0; if (wx) { wxLost = wx.recs.filter((r) => cr.get(r.id) !== r.sha).length + wx.photos.filter((p) => cp.get(p.id) !== p.sha).length; }
+    try { await wxLimitsSync(); } catch (e) { /* the limits are taken at the next sync */ }
     const secs = Math.round((Date.now() - t0) / 1000);
     try { const pr = await parsedRecs(); for (const a of Object.keys(S.blocks || {})) if (blockLeft(pr, a, 'unit') < 15 || blockLeft(pr, a, 'basket') < 75) await takeNumbers(a); } catch (e) { /* numbers can be taken at the next sync */ }
     try { await locSync(); } catch (e) { /* the table of locations is taken at the next sync */ }
@@ -1100,6 +1186,8 @@ async function sync() {
     await put('kv', res, 'last_sync');
     msg.innerHTML = lostR + lostP === 0 ? '<span class="ok">UPLOAD COMPLETE. Nothing lost.</span> All ' + recs.length + ' records and ' + phos.length + ' reduced photos are in the cloud, each checked by its checksum. Sent now: ' + todoR.length + ' records, ' + todoP.length + ' photos (' + mb(sentBytes) + ') in ' + secs + ' s.'
       : '<span class="warn">Not complete:</span> ' + lostR + ' records and ' + lostP + ' photos are not confirmed. Press Sync now again.';
+    if (wx && (wx.recs.length || wx.photos.length)) msg.innerHTML += '<br>Weather: ' + wx.recs.length + ' records (season days and sky observations) and ' + wx.photos.length + ' sky photos on this device; ' + (wxLost ? '<span class="warn">' + wxLost + ' not confirmed, press Sync now again.</span>' : 'all in the cloud (sent now: ' + wx.sentR + ' records, ' + wx.sentP + ' photos).');
+    if (wxErr) msg.innerHTML += '<br><span class="warn">Weather records stopped: ' + wxErr + '.</span> Press Sync now again.';
   } catch (e) { msg.innerHTML = '<span class="warn">Stopped: ' + e.message + '.</span> Nothing is lost on the device. Press Sync now to continue where it stopped.'; }
   finally { btn.disabled = false; $('syncFull').disabled = false; setBusy(false); if (lock) lock.release().catch(() => {}); refreshHome(); fullLine(); numbersShow(); }
 }
@@ -1243,7 +1331,7 @@ async function wipe() {
     try { await siPost('signin_start', { email }); $('siStep2').style.display = 'block'; siSay('If this address is on the team list, a code is on its way to it by email. It can take a minute. The code is good for 15 minutes.'); } catch (e) { siSay('No connection to the server. Signing in with email needs internet.'); } };
   $('siGo').onclick = async () => { const email = siMail(); const code = $('siCode').value.replace(/\D/g, ''); if (code.length !== 6) return siSay('The code has 6 digits.'); siSay('Checking…');
     try { const r = await siPost('signin_check', { email, code }); if (!r.ok) return siSay('The code is not right, or it is too old, or the address is not on the team list. Ask for a new code, or sign in below as a tester.');
-      const p = r.person; const u = { name: p.short_name || p.full_name, full_name: p.full_name, role: p.role, rights: p.rights, projects: p.projects, email, listed: true, area: '', pin: '' };
+      const p = r.person; const u = { name: p.short_name || p.full_name, full_name: p.full_name, role: p.role, rights: p.rights, projects: p.projects, email, listed: true, area: '', pin: '', token: r.token || '' };
       const users = ((await get('kv', 'users')) || []).filter((x) => x.name !== u.name); users.push(u); await put('kv', users, 'users'); $('siCode').value = ''; $('siStep2').style.display = 'none'; siSay(''); await signIn(u);
     } catch (e) { siSay('No connection to the server. Signing in with email needs internet.'); } };
   $('saveName').onclick = async () => { const n = $('name').value.trim(); if (!n || !signSel.role) return alert('Give your name and choose your role.'); const u = { name: n, role: signSel.role, area: signSel.area && signSel.area !== '-' ? signSel.area : '', pin: $('pin').value.trim() };
@@ -1252,6 +1340,9 @@ async function wipe() {
   if (S.user) ready(); else show('sign');
   document.querySelectorAll('[data-go]').forEach((b) => { b.onclick = () => { if (S.user) go(b.dataset.go); }; });
   await loadCustomForms(); await locLoad(); history.replaceState({ s: 'home' }, '');
+  document.querySelectorAll('#fixType .chip').forEach((c) => { c.onclick = () => { fixType = c.dataset.t; document.querySelectorAll('#fixType .chip').forEach((x) => x.classList.toggle('on', x === c)); $('fixText').placeholder = fixType === 'question' ? 'What do you want to know? For example: where is the list of tools?' : 'What does not work, or what should change? Say on which screen.'; }; });
+  $('fixFiles').onchange = () => { const n = $('fixFiles').files.length; $('fixFilesT').textContent = n ? Math.min(n, 3) + ' file(s) will be sent with the request' + (n > 3 ? ' (only the first 3)' : '') : ''; };
+  $('pplAdd').onclick = () => pplEdit(null); $('pplSave').onclick = () => pplSave(false); $('pplActive').onclick = () => pplSave(true); $('pplCancel').onclick = () => { $('pplForm').style.display = 'none'; };
   $('locAdd').onclick = () => locEdit(null); $('locSave').onclick = () => locSave(false); $('locRemove').onclick = () => locSave(true); $('locCancel').onclick = () => locShow();
   $('locUseGps').onclick = () => { if (!S.pos) return alert('No position yet.'); $('locLat').value = S.pos.lat.toFixed(6); $('locLon').value = S.pos.lon.toFixed(6); };
   $('locRefresh').onclick = async () => { $('locMsg').textContent = 'Working…'; try { const r = await locSync(); locShow(); $('locMsg').textContent = 'Done. Sent ' + r.sent + ', the table now holds ' + r.total + ' locations.'; } catch (e) { $('locMsg').textContent = 'No connection to the server. The table on this device is unchanged.'; } };
