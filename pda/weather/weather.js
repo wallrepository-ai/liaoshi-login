@@ -348,15 +348,17 @@
       const z = map.getZoom(), lv = z >= 8 ? bm.local : bm.regional, size = map.getSize(), taken = [];
       const free = (pt, w, h) => { const r = [pt.x - 4, pt.y - h / 2, pt.x + w, pt.y + h / 2]; if (r[2] < 0 || r[0] > size.x || r[3] < 0 || r[1] > size.y) return false; if (taken.some((t) => r[0] < t[2] && r[2] > t[0] && r[1] < t[3] && r[3] > t[1])) return false; taken.push(r); return true; };
       for (const st of place.sites || []) { const pt = map.latLngToContainerPoint([st.lat, st.lon]); const w = st.name.length * 7.5 + 20; taken.push(st.side === 'w' ? [pt.x - w, pt.y - 10, pt.x + 8, pt.y + 10] : [pt.x - 8, pt.y - 10, pt.x + w, pt.y + 10]); }
-      const list = lv.places.filter((p) => z >= (MINZ[p.k] ?? 10)).sort((a, b) => (RANK[a.k] ?? 5) - (RANK[b.k] ?? 5) || pop(b) - pop(a));
+      const list = lv.places.filter((p) => p.n).sort((a, b) => (RANK[a.k] ?? 5) - (RANK[b.k] ?? 5) || pop(b) - pop(a));
       for (const p of list) {
         const fs = p.k === 'city' ? 8.2 : p.k === 'town' ? 7.6 : 7;
         if (!free(map.latLngToContainerPoint(p.c), p.n.length * fs + 10, 16)) continue;
         labels.addLayer(L.marker(p.c, { interactive: false, icon: L.divIcon({ className: 'bml bml-' + p.k, html: `<i></i>${esc(p.n)}`, iconSize: null, iconAnchor: [3, 3] }) }));
       }
       if (z >= 10) for (const p of lv.peaks) { const t = `▲ ${p.n}${p.e ? ' ' + p.e + ' m' : ''}`; if (free(map.latLngToContainerPoint(p.c), t.length * 6.5, 14)) labels.addLayer(L.marker(p.c, { interactive: false, icon: L.divIcon({ className: 'bml bml-peak', html: esc(t), iconSize: null }) })); }
+      for (const l of lv.lakes) if (l.n) { const la = l.c.reduce((a, q) => a + q[0], 0) / l.c.length, lo = l.c.reduce((a, q) => a + q[1], 0) / l.c.length; if (free(map.latLngToContainerPoint([la, lo]), l.n.length * 7.5, 14)) labels.addLayer(L.marker([la, lo], { interactive: false, icon: L.divIcon({ className: 'bml bml-river', html: esc(l.n), iconSize: null }) })); }
       const named = {};
-      if (z >= 8) for (const r of lv.rivers) if (r.n && r.w === 2 && !named[r.n]) { const m = r.c[Math.floor(r.c.length / 2)]; if (free(map.latLngToContainerPoint(m), r.n.length * 7, 14)) { named[r.n] = 1; labels.addLayer(L.marker(m, { interactive: false, icon: L.divIcon({ className: 'bml bml-river', html: esc(r.n), iconSize: null }) })); } }
+      const ctr = map.getCenter(), bnd = map.getBounds();
+      for (const r of lv.rivers) if (r.n && r.w === 2 && !named[r.n]) { const vis = r.c.filter((q) => bnd.contains(q)); if (!vis.length) continue; const m = vis.reduce((a, q) => (Math.hypot(q[0] - ctr.lat, q[1] - ctr.lng) < Math.hypot(a[0] - ctr.lat, a[1] - ctr.lng) ? q : a), vis[0]); if (free(map.latLngToContainerPoint(m), r.n.length * 7, 14)) { named[r.n] = 1; labels.addLayer(L.marker(m, { interactive: false, icon: L.divIcon({ className: 'bml bml-river', html: esc(r.n), iconSize: null }) })); } }
     };
     const swap = () => { if (map.getZoom() >= 8) { map.removeLayer(reg); loc.addTo(map); } else { map.removeLayer(loc); reg.addTo(map); } putLabels(); };
     map.on('zoomend', swap); map.on('moveend', putLabels); swap();
@@ -364,7 +366,7 @@
   function mapInit(R) {
     if (MAP) { MAP.remove(); MAP = null; }
     const L0 = store.get('layers', { wind: true, pres: true, cloud: false });
-    MAP = L.map('wmap', { zoomControl: true }).setView([place.lat, place.lon], place.key === 'zbk' ? 9 : 8);
+    MAP = L.map('wmap', { zoomControl: true }).setView([place.lat, place.lon], { zbk: 9, egd: 11, jlm: 10 }[place.key] || 9);
     drawBasemap(MAP);
     const cloud = place.key === 'zbk'
       ? L.tileLayer.wms('https://gibs.earthdata.nasa.gov/wms/epsg3857/best/wms.cgi', { layers: 'Himawari_AHI_Band13_Clean_Infrared', format: 'image/png', transparent: true, opacity: 0.55, attribution: 'Himawari (JMA) via NASA GIBS' })
