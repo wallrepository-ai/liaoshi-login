@@ -35,7 +35,7 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
 </style></head><body>
 <div id="busy" style="display:none;position:fixed;top:0;left:0;right:0;z-index:3000;background:#b5532a;color:#fff;padding:16px 14px;font-weight:bold;font-size:18px;text-align:center;line-height:1.35"><span id="busyT"></span></div>
 <div id="top"><span><span id="back" style="visibility:hidden;border:1.5px solid #fff;border-radius:8px;padding:3px 10px;margin-right:10px">‹ Back</span>PDA</span><span id="who"></span></div>
-<div id="st"><div class="r"><span id="stNet">version 0.30</span><span id="stClock"></span></div>
+<div id="st"><div class="r"><span id="stNet">version 0.31</span><span id="stClock"></span></div>
 <div class="r"><span>GPS accuracy<span id="stBar"><i id="stPtr"></i></span><span id="stGps">searching</span></span><span id="stPos"></span></div>
 <div class="r"><b id="stPlace"></b></div>
 <div class="r"><span id="stUp"></span><span id="stInet"></span></div>
@@ -164,6 +164,22 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
   </div>
   <div id="pplList"></div>
 </section>
+<section class="scr" id="s-reports">
+  <h4>Reports</h4>
+  <div class="sm">Made from the records. Print or save as PDF with Print; the season report also gives the tables for the PI's Access database.</div>
+  <label>Report</label><div id="repKinds"><span class="chip on" data-k="daily">Daily</span><span class="chip" data-k="weekly">Weekly</span><span class="chip" data-k="square">Square</span><span class="chip" data-k="season">Season (final)</span></div>
+  <label>Records</label><div id="repSrc"><span class="chip on" data-s="device">This device</span><span class="chip" data-s="team" id="repSrcTeam">Whole team, from the cloud (needs internet)</span></div><div class="sm" id="repSrcNote"></div>
+  <div id="repDateRow"><label id="repDateL">Date</label><input type="date" id="repDate"></div>
+  <div id="repAreaRow"><label>Area</label><select id="repArea"></select></div>
+  <div id="repSqRow"><label>Square</label><input type="text" id="repSq" list="repSqList" placeholder="AI18"><datalist id="repSqList"></datalist></div>
+  <button class="p" id="repMake">Make the report</button>
+  <button id="repAccess" style="display:none">Save the tables for Access (ZIP of CSV files)</button>
+  <div class="grid"><button id="repPrint" style="display:none">Print or save as PDF</button><button id="repSave" style="display:none">Save as a file (HTML)</button></div>
+  <div class="sm warn" id="repMsg"></div>
+  <div id="repOut"></div>
+</section>
+<style id="repCss">#repOut{background:#fff;border-radius:8px;padding:4px 2px}#repOut .rhead{border-bottom:2px solid #27455c;margin-bottom:8px}#repOut .rtitle{font-size:20px;font-weight:700;color:#27455c}#repOut h2{font-size:17px;color:#27455c;margin:16px 0 4px;border-bottom:1px solid #ccd5dd}#repOut h3{font-size:14px;margin:10px 0 4px}#repOut .rsm{font-size:12px;color:#5e6b78}#repOut table.rt{border-collapse:collapse;width:100%;font-size:12px;margin:2px 0 6px}#repOut .rt th,#repOut .rt td{border:1px solid #ccd5dd;padding:2px 4px;text-align:left;vertical-align:top}#repOut .rt th{background:#eef3f6}#repOut .rmx{overflow:auto}#repOut .rscroll{overflow-x:auto}#repOut .rmx svg{max-width:100%;height:auto}
+@media print{body *{visibility:hidden}#repOut,#repOut *{visibility:visible}#repOut{position:absolute;left:0;top:0;width:100%}#repOut .rbreak{page-break-before:always}#repOut .rscroll{overflow:visible}#repOut table{page-break-inside:auto}#repOut tr{page-break-inside:avoid}}</style>
 <section class="scr" id="s-recs"><h4>My records</h4><div id="recGroups"></div><div id="recList"></div></section>
 <section class="scr" id="s-loc">
   <h4>Locations</h4>
@@ -250,5 +266,5 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
 </section>
 </main>
 <nav><div data-go="home" class="on">Home / Map</div><div data-go="recs">Records</div><div data-go="tools">Tools</div><div data-go="sync">Sync</div><div data-go="fix">Request a fix</div></nav>
-<script src="pda-config.js"></script><script src="leaflet.js"></script><script src="app.js"></script>
+<script src="pda-config.js"></script><script src="leaflet.js"></script><script src="app.js"></script><script src="reports.js"></script>
 </body></html>

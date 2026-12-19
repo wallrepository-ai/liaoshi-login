@@ -5,7 +5,7 @@
 // Owner's rule (2026-12-15): the app never tests whether there is a network. It touches the network only when the
 // user presses Sync now or sends the report.
 'use strict';
-const APP_VERSION = '0.30'; // versions are 0.N until the app is stable, then 1.0 (owner, 2026-12-18); before 0.25 they were called trial-N
+const APP_VERSION = '0.31'; // versions are 0.N until the app is stable, then 1.0 (owner, 2026-12-18); before 0.25 they were called trial-N
 const CFG = window.PDA_CONFIG || { code: 'PDA', name: 'PhotoDocoApp', project: 'ZBK' }; // name, mailbox and project: pda-config.js
 const API = 'https://mzjfnyjparfdeiohlxoa.supabase.co/functions/v1/pda-sync';
 const $ = (id) => document.getElementById(id);
@@ -287,6 +287,7 @@ const TOOLS = [
   ['Associate records', 'Tie a record to several others, found with filters', 'Everyone who records', null],
   ['Create or change a form', 'The form builder: fields, lists, required fields; save as a spreadsheet, load from one', 'Admin, PI', () => openDesign()],
   ['Numbers of this tablet', 'Blocks of locus, feature and basket numbers taken from the cloud for an area', 'Admin, Team leader, Area manager', () => go('sync')],
+  ['Reports', 'Daily, weekly, square and season reports, printable; the season\'s tables for the PI\'s Access database', 'Everyone (their device); Admin and PI: the whole team from the cloud', () => go('reports')],
   ['Team list (people and roles)', 'Add a person to the team, change a role or projects, remove a person; the list behind sign-in by email', 'Admin, PI', () => go('people')],
   ['People on this device', 'Add a person, change the person, remove a person', 'Admin, PI', () => go('sign')],
   ['Sync', 'Upload records and reduced photos; upload full-size photos', 'Everyone', () => go('sync')],
@@ -408,7 +409,7 @@ function show(name) {
   document.querySelectorAll('.scr').forEach((s) => s.classList.toggle('on', s.id === 's-' + name));
   document.querySelectorAll('nav div').forEach((n) => n.classList.toggle('on', n.dataset.go === name));
   $('back').style.visibility = name === 'home' || !S.user ? 'hidden' : 'visible'; document.querySelector('nav').style.display = S.user ? '' : 'none';
-  if (name === 'home') { refreshHome(); if (S.name) showMap(); } if (name === 'recs') showRecs(); if (name === 'sync') fullLine(); if (name === 'pick') buildPicker($('pickForms'), (id) => newRecord(null, id), true); if (name === 'fix') fixShow(); if (name === 'matrix') matrixShow(); if (name === 'loc') locShow(); if (name === 'tools') toolsShow(); if (name === 'weather') weatherShow(); if (name === 'people') pplShow(); if (curScr !== 'weather') wxLine(); if (name === 'sign') signShow(); if (name === 'design') designShow(); if (name === 'sync') numbersShow();
+  if (name === 'home') { refreshHome(); if (S.name) showMap(); } if (name === 'recs') showRecs(); if (name === 'sync') fullLine(); if (name === 'pick') buildPicker($('pickForms'), (id) => newRecord(null, id), true); if (name === 'fix') fixShow(); if (name === 'matrix') matrixShow(); if (name === 'loc') locShow(); if (name === 'tools') toolsShow(); if (name === 'weather') weatherShow(); if (name === 'people') pplShow(); if (name === 'reports') reportsShow(); if (curScr !== 'weather') wxLine(); if (name === 'sign') signShow(); if (name === 'design') designShow(); if (name === 'sync') numbersShow();
   window.scrollTo(0, 0);
 }
 function go(name) {
@@ -1342,6 +1343,7 @@ async function wipe() {
   await loadCustomForms(); await locLoad(); history.replaceState({ s: 'home' }, '');
   document.querySelectorAll('#fixType .chip').forEach((c) => { c.onclick = () => { fixType = c.dataset.t; document.querySelectorAll('#fixType .chip').forEach((x) => x.classList.toggle('on', x === c)); $('fixText').placeholder = fixType === 'question' ? 'What do you want to know? For example: where is the list of tools?' : 'What does not work, or what should change? Say on which screen.'; }; });
   $('fixFiles').onchange = () => { const n = $('fixFiles').files.length; $('fixFilesT').textContent = n ? Math.min(n, 3) + ' file(s) will be sent with the request' + (n > 3 ? ' (only the first 3)' : '') : ''; };
+  reportsInit();
   $('pplAdd').onclick = () => pplEdit(null); $('pplSave').onclick = () => pplSave(false); $('pplActive').onclick = () => pplSave(true); $('pplCancel').onclick = () => { $('pplForm').style.display = 'none'; };
   $('locAdd').onclick = () => locEdit(null); $('locSave').onclick = () => locSave(false); $('locRemove').onclick = () => locSave(true); $('locCancel').onclick = () => locShow();
   $('locUseGps').onclick = () => { if (!S.pos) return alert('No position yet.'); $('locLat').value = S.pos.lat.toFixed(6); $('locLon').value = S.pos.lon.toFixed(6); };
