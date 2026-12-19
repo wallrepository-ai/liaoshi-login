@@ -1,0 +1,5 @@
+[
+  {"key": "zbk", "name": "ZBK (Öndörkhaan area)", "lat": 47.2, "lon": 110.4, "elev": 1050, "tz": "Asia/Ulaanbaatar", "zone": "ULAT", "station": "44304", "station_name": "Öndörkhaan", "note": "rounded to 0.1 degree for the forecast; the two sites are marked at positions rounded to 0.01 degree (about 1 km); PDA uses the exact positions of pda.locations", "sites": [{"name": "Zuun Kherem", "lat": 47.24, "lon": 110.39}, {"name": "Baruun Kherem", "lat": 47.23, "lon": 110.36, "side": "w"}]},
+  {"key": "egd", "name": "Ein Gedi", "lat": 31.46, "lon": 35.39, "elev": -390, "tz": "Asia/Jerusalem", "zone": "IST", "station": "40296", "station_name": "Ghor Safi (Dead Sea, -350 m)", "note": "test place", "sites": [{"name": "Ein Gedi", "lat": 31.46, "lon": 35.39}]},
+  {"key": "jlm", "name": "Jerusalem", "lat": 31.78, "lon": 35.22, "elev": 760, "tz": "Asia/Jerusalem", "zone": "IST", "note": "test place", "sites": [{"name": "Jerusalem", "lat": 31.78, "lon": 35.22}]}
+]

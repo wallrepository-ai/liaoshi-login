@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PDA weather (display experiment)</title><link rel="stylesheet" href="leaflet.css"><link rel="stylesheet" href="weather.css">
+<script src="leaflet.js"></script>
+<script src="astro.js"></script><script src="weather.js"></script></head>
+<body>
+<header><h1>PDA weather <span class="tag">display experiment</span></h1>
+<div id="places" class="places"></div>
+<div id="clock" class="small"></div>
+<div id="status" class="status"></div>
+<div class="row"><label class="small"><input type="checkbox" id="admin"> Admin (in PDA this comes from the sign-in role)</label></div>
+<div class="row"><button id="fetch">Fetch forecast</button> <button id="fetch-all" class="ghost">Fetch all three places</button> <span id="err" class="err"></span></div>
+</header>
+<main>
+<section><h2>Now</h2><div id="now"></div></section>
+<section id="obs-sec"><h2>Sky observation <span class="tag">Admin</span></h2><div id="obs"></div></section>
+<section><h2>Work days</h2><div id="work"></div></section>
+<section><h2>Sun and moon today</h2><div id="sky"></div></section>
+<section><h2>Next 24 hours</h2><div id="today"></div></section>
+<section><h2>7 days</h2><div id="week"></div></section>
+<section><h2>Regional window</h2><div id="regional"></div></section>
+<section><h2>Past days and the season's record</h2><div id="history"></div></section>
+<section><h2>Climate outlook</h2><div id="climate"></div></section>
+<section><details><summary><h2 class="inline">Work-day limits (editable)</h2></summary><div id="thresholds"></div></details></section>
+<footer class="small">Weather data by <a href="https://open-meteo.com/">Open-Meteo.com</a> (CC BY 4.0; forecast models of national weather services, CAMS dust). Satellite: NASA GIBS (Himawari, JMA) and © EUMETSAT. Charts: Japan Meteorological Agency, Deutscher Wetterdienst. Climate: NASA POWER (NASA Langley Research Center) and Meteostat station data. Sun and moon computed on this device. No advertising, no account, no cost. Places are shown at the town or rounded position.</footer>
+</main></body></html>
