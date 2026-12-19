@@ -34,3 +34,7 @@ table.days td,table.days th{text-align:left}table.th input{width:70px;font:inher
 .bml{white-space:nowrap;font:12px system-ui;color:#333;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 2px #fff}.bml i{display:inline-block;width:5px;height:5px;border-radius:50%;background:#555;margin-right:3px;vertical-align:middle}
 .bml-city{font-weight:700;font-size:14px}.bml-town{font-weight:600;font-size:13px}.bml-hamlet,.bml-isolated_dwelling,.bml-locality{font-size:11px;color:#555}
 .bml-river{font-style:italic;color:#2f6ea8}.bml-peak{font-size:11px;color:#6b4f2a}
+.pinlab{position:absolute;left:12px;top:-6px;white-space:nowrap;font:bold 12px system-ui;color:#fff;background:rgba(200,20,50,.85);padding:0 4px;border-radius:3px}
+.isolab{font:11px system-ui;color:#1f3f8f;background:rgba(255,255,255,.8);padding:0 2px;border-radius:2px;white-space:nowrap}
+.hl{font:bold 22px system-ui;white-space:nowrap;text-shadow:0 0 3px #fff,0 0 3px #fff}.hl small{font-size:11px;margin-left:2px}.hl-H{color:#1f4fbf}.hl-L{color:#c8202f}
+.satline{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}

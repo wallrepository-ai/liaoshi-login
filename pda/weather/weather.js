@@ -45,7 +45,6 @@
   const moment = (s, off) => new Date(Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10), +(s.slice(11, 13) || 0), +(s.slice(14, 16) || 0)) - off * 1000);
   const fmt = (d, tz, opt) => (d ? new Intl.DateTimeFormat('en-GB', Object.assign({ timeZone: tz }, opt || { hour: '2-digit', minute: '2-digit' })).format(d) : '–');
   const hm = (d) => fmt(d, place.tz);
-  const utc = (d) => fmt(d, 'UTC');
   const localDate = (d, tz) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
   const dayName = (iso) => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
   function age(iso) {
@@ -88,10 +87,10 @@
     try { grid = await fetchGrid(p); } catch (e) { grid = { failed: String(e.message || e) }; }
     return { fetched: new Date().toISOString(), fc, aq, grid };
   }
-  // Our own wind and pressure map: a 6 x 6 grid of points over the regional window, 3 days hourly (36 locations in one request).
+  // Our own wind and pressure map: a 12 x 12 grid of points over the regional window, 3 days hourly (144 locations in one request).
   const BOX = { zbk: [38, 96, 56, 124], egd: [26, 27, 38, 43], jlm: [26, 27, 38, 43] };
   async function fetchGrid(p) {
-    const b = BOX[p.key] || [p.lat - 6, p.lon - 8, p.lat + 6, p.lon + 8], N = 6, la = [], lo = [];
+    const b = BOX[p.key] || [p.lat - 6, p.lon - 8, p.lat + 6, p.lon + 8], N = 12, la = [], lo = []; // 12 x 12 so the isobars of the synoptic chart are smooth enough
     for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) { la.push((b[0] + (b[2] - b[0]) * (i + 0.5) / N).toFixed(2)); lo.push((b[1] + (b[3] - b[1]) * (j + 0.5) / N).toFixed(2)); }
     const j = await getJson(`https://api.open-meteo.com/v1/forecast?latitude=${la.join(',')}&longitude=${lo.join(',')}&hourly=wind_speed_10m,wind_direction_10m,pressure_msl&wind_speed_unit=kmh&timezone=GMT&forecast_days=3`);
     const arr = Array.isArray(j) ? j : [j];
@@ -160,7 +159,7 @@
   // ---------- rendering ----------
   function renderHeader(data) {
     const now = new Date();
-    $('#clock').innerHTML = `<b>${esc(place.name)}</b> · local ${fmt(now, place.tz)} (${esc(place.zone)}) · UTC ${utc(now)}`;
+    $('#clock').innerHTML = `<b>${esc(place.name)}</b> · ${fmt(now, place.tz, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} local time`;
     const st = $('#status');
     if (!data) { st.className = 'status old'; st.textContent = 'No forecast on this device yet. Press "Fetch forecast" when there is a network.'; return; }
     const f = new Date(data.fetched), hrs = (Date.now() - f) / 3600000;
@@ -221,7 +220,7 @@
     const today = localDate(new Date(), place.tz), sm = sunMoonFor(today), now = new Date();
     const dl = sm.sun.sunrise && sm.sun.sunset ? (sm.sun.sunset - sm.sun.sunrise) / 3600000 : null;
     $('#sky').innerHTML = `<div class="sky"><div>☀️ Sunrise <b>${hm(sm.sun.sunrise)}</b> · Sunset <b>${hm(sm.sun.sunset)}</b>
-      <div class="small">First light ${hm(sm.sun.dawn)} · last light ${hm(sm.sun.dusk)} · daylight ${dl ? Math.floor(dl) + ' h ' + Math.round((dl % 1) * 60) + ' min' : '–'} · UTC ${utc(sm.sun.sunrise)} to ${utc(sm.sun.sunset)}</div></div>
+      <div class="small">First light ${hm(sm.sun.dawn)} · last light ${hm(sm.sun.dusk)} · daylight ${dl ? Math.floor(dl) + ' h ' + Math.round((dl % 1) * 60) + ' min' : '–'}</div></div>
       <div>${Astro.moonSvg(sm.phase.phase, 40)} <b>${esc(sm.phase.name)}</b>, ${Math.round(sm.phase.fraction * 100)}% lit
       <div class="small">Moonrise ${hm(sm.moon.rise)} · moonset ${hm(sm.moon.set)}${sm.moon.alwaysUp ? ' (up all day)' : ''}${sm.moon.alwaysDown ? ' (down all day)' : ''} · moon now ${Astro.moonAltitude(now, place.lat, place.lon) > 0 ? 'above' : 'below'} the horizon</div></div></div>`;
   }
@@ -254,10 +253,10 @@
   }
   function renderThresholds() {
     const th = thresholds();
-    $('#thresholds').innerHTML = '<table class="th"><tr><th>Factor</th><th>Caution</th><th>Stop</th><th></th></tr>' + th.map((t) => t.caution === undefined
+    $('#thresholds').innerHTML = '<div class="hscroll"><table class="th"><tr><th>Factor</th><th>Caution</th><th>Stop</th><th></th></tr>' + th.map((t) => t.caution === undefined
       ? `<tr><td>${esc(t.label)}</td><td colspan="2"><input data-k="${t.key}" data-f="value" type="number" value="${t.value}" step="1"></td><td>${t.unit}</td></tr>`
       : `<tr><td>${esc(t.label)} <span class="small">(${t.dir})</span></td><td><input data-k="${t.key}" data-f="caution" type="number" value="${t.caution}" step="any"></td><td><input data-k="${t.key}" data-f="stop" type="number" value="${t.stop}" step="any"></td><td>${t.unit}</td></tr>`).join('') +
-      '</table><button id="th-save">Save limits</button> <button id="th-reset" class="ghost">Back to defaults</button>';
+      '</table></div><button id="th-save">Save limits</button> <button id="th-reset" class="ghost">Back to defaults</button>';
     $('#th-save').onclick = () => {
       const s = {};
       document.querySelectorAll('#thresholds input').forEach((i) => { (s[i.dataset.k] = s[i.dataset.k] || {})[i.dataset.f] = +i.value; });
@@ -273,40 +272,39 @@
     const R = place.key === 'zbk'
       ? { sat: { url: 'https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?SERVICE=WMS&REQUEST=GetMap&VERSION=1.3.0&LAYERS=Himawari_AHI_Band13_Clean_Infrared,Coastlines_15m&STYLES=&FORMAT=image/jpeg&CRS=EPSG:4326&BBOX=38,96,56,124&WIDTH=640&HEIGHT=412', box: [38, 96, 56, 124], credit: 'Himawari-9 infrared (JMA), via NASA GIBS; colder cloud tops are greener' },
           syn: { list: 'https://www.jma.go.jp/bosai/weather_map/data/list.json', base: 'https://www.jma.go.jp/bosai/weather_map/data/png/', credit: 'Surface analysis of Asia, Japan Meteorological Agency (ASAS)' } }
-      : { sat: { url: 'https://view.eumetsat.int/geoserver/ows?service=WMS&request=GetMap&version=1.3.0&layers=mtg_fd:rgb_dust&styles=&format=image/jpeg&crs=EPSG:4326&bbox=26,27,38,43&width=640&height=480', box: [26, 27, 38, 43], credit: 'Meteosat-12 dust RGB, © EUMETSAT (dust shows magenta, thick high cloud dark red)' },
+      : { sat: { url: 'https://view.eumetsat.int/geoserver/ows?service=WMS&request=GetMap&version=1.3.0&layers=mtg_fd:rgb_geocolour&styles=&format=image/jpeg&crs=EPSG:4326&bbox=30.6,31.9,35.9,36.8&width=560&height=606', box: [30.6, 31.9, 35.9, 36.8], credit: 'Clouds from Meteosat-12 (natural colour by day, infrared at night), Cyprus to Amman, © EUMETSAT' },
           syn: { url: 'https://opendata.dwd.de/weather/charts/analysis/Z__C_EDZW_LATEST_nwv01%2Cico_p00_nh_N_000000_999999_LATEST_WV11.png', credit: 'Sea-level pressure, northern hemisphere, ICON model analysis, Deutscher Wetterdienst' } };
-    const mark = (b) => `<span class="pin" style="left:${(place.lon - b[1]) / (b[3] - b[1]) * 100}%;top:${(b[2] - place.lat) / (b[2] - b[0]) * 100}%"></span>`;
+    const mark = (b) => `<span class="pin" style="left:${(place.lon - b[1]) / (b[3] - b[1]) * 100}%;top:${(b[2] - place.lat) / (b[2] - b[0]) * 100}%"><span class="pinlab">${esc(place.key === 'zbk' ? 'ZBK' : place.name)}</span></span>`;
     const stamp = (k) => (imgTimes[place.key + k] ? `image fetched ${fmt(new Date(imgTimes[place.key + k]), place.tz, { weekday: 'short', hour: '2-digit', minute: '2-digit' })} local (${age(imgTimes[place.key + k])})` : 'not fetched yet');
     const tab = store.get('tab', 'map');
     let body = '';
-    if (tab === 'sat') body = `<div class="pic">${online ? `<img id="satimg" src="${R.sat.url}&_=${Math.floor(now / 600000)}" alt="satellite image">` : `<img id="satimg" src="${R.sat.url}" alt="satellite image (saved copy)">`}${mark(R.sat.box)}</div><div class="small">${esc(R.sat.credit)} · ${stamp('sat')}</div>`;
-    if (tab === 'syn') body = `<div class="pic"><img id="synimg" ${R.syn.url ? `src="${R.syn.url}"` : ''} alt="synoptic chart"></div><div class="small">${esc(R.syn.credit)} · ${stamp('syn')}</div>`;
+    if (tab === 'sat') body = `<div class="pic">${online ? `<img id="satimg" src="${R.sat.url}&_=${Math.floor(now / 600000)}" alt="satellite image">` : `<img id="satimg" src="${R.sat.url}" alt="satellite image (saved copy)">`}${outline(R.sat.box)}${mark(R.sat.box)}</div><div class="small">${esc(R.sat.credit)} · ${stamp('sat')}</div>`;
+    if (tab === 'syn') body = mapPanel('syn') + `<div class="small">Official charts (whole region, open in a new page): ${place.key === 'zbk' ? '<a href="https://www.jma.go.jp/bosai/weather_map/" target="_blank" rel="noopener">Japan Meteorological Agency, Asia</a>' : '<a href="https://opendata.dwd.de/weather/charts/analysis/Z__C_EDZW_LATEST_nwv01%2Cico_p00_nh_N_000000_999999_LATEST_WV11.png" target="_blank" rel="noopener">Deutscher Wetterdienst, northern hemisphere</a>'}</div>`;
     if (tab === 'map' || tab === 'wind') body = mapPanel();
     $('#regional').innerHTML = `<div class="tabs">${[['map', 'Map'], ['sat', 'Satellite'], ['syn', 'Synoptic chart']].map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${l}</button>`).join('')}</div>${body}`;
     document.querySelectorAll('#regional [data-tab]').forEach((b) => { b.onclick = () => { store.set('tab', b.dataset.tab); regional(); }; });
     const stampOk = (k) => () => { if (navigator.onLine) { const t = store.get('img', {}); if (!t[place.key + k] || Date.now() - new Date(t[place.key + k]) > 300000) { t[place.key + k] = new Date().toISOString(); store.set('img', t); } } };
     const si = $('#satimg'); if (si) si.onload = stampOk('sat');
-    if ($('#wmap')) mapInit(R);
-    const yi = $('#synimg');
-    if (yi) {
-      yi.onload = stampOk('syn');
-      if (R.syn.list) { // JMA names each chart by its time: read the list, keep the last name for offline use
-        const keep = store.get('jma', null);
-        if (keep) yi.src = R.syn.base + keep;
-        if (online) fetch(R.syn.list, { cache: 'no-store' }).then((r) => r.json()).then((j) => { const n = j.asia.now[j.asia.now.length - 1]; if (n !== keep) { store.set('jma', n); yi.src = R.syn.base + n; } }).catch(() => {});
-      }
-    }
+    if ($('#wmap')) mapInit(R, tab === 'syn' ? 'syn' : 'map');
   }
 
+  // Coast, borders and lakes of our base map drawn over a satellite picture; the picture is in plain latitude and longitude, so they fit.
+  function outline(b) {
+    const bm = BASEMAPS[regionOf(place)]; if (!bm) return '';
+    const W = 1000, H = 1000, X = (lon) => ((lon - b[1]) / (b[3] - b[1]) * W).toFixed(1), Y = (lat) => ((b[2] - lat) / (b[2] - b[0]) * H).toFixed(1);
+    const pl = (c) => c.map((q) => X(q[1]) + ',' + Y(q[0])).join(' ');
+    const rg = bm.regional;
+    return `<svg class="satline" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${(rg.coast || []).map((c) => `<polyline points="${pl(c)}" stroke="#ffe680" stroke-width="2" fill="none" vector-effect="non-scaling-stroke"/>`).join('')}${rg.borders.map((c) => `<polyline points="${pl(c)}" stroke="#ffb3e6" stroke-width="1.2" stroke-dasharray="5 4" fill="none" vector-effect="non-scaling-stroke"/>`).join('')}${rg.lakes.map((c) => `<polygon points="${pl(c.c)}" stroke="#9fd0ff" stroke-width="1.2" fill="none" vector-effect="non-scaling-stroke"/>`).join('')}</svg>`;
+  }
   function windTime(k) {
     const g = CURRENT && CURRENT.grid; if (!g || !g.time) return '';
     const t = new Date(g.time[k] + 'Z');
-    return `${fmt(t, place.tz, { weekday: 'short', hour: '2-digit', minute: '2-digit' })} local · ${fmt(t, 'UTC', { hour: '2-digit', minute: '2-digit' })} UTC`;
+    return `${fmt(t, place.tz, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} local time`;
   }
   // The map: OpenStreetMap as the base (owner, 2026-12-19), the sites marked, and the spatial data laid over it:
   // wind arrows and sea-level pressure from the fetched forecast, and the satellite cloud image as a see-through layer.
   let MAP = null;
-  function mapPanel() {
+  function mapPanel(mode) {
     const g = CURRENT && CURRENT.grid, L0 = store.get('layers', { wind: true, pres: true, cloud: false });
     const ck = (k, l) => `<label><input type="checkbox" data-layer="${k}" ${L0[k] ? 'checked' : ''}> ${l}</label>`;
     let slider = '';
@@ -315,6 +313,7 @@
       const k = Math.max(nowIdx, Math.min(store.get('wh', nowIdx), g.time.length - 1));
       slider = `<input id="wslider" type="range" min="${nowIdx}" max="${g.time.length - 1}" value="${k}" style="width:100%"><div><b id="wtime">${windTime(k)}</b></div>`;
     }
+    if (mode === 'syn') return `<div id="wmap" class="wmap"></div>${slider}<div class="small">${g && g.pts ? 'Our own synoptic chart of the region: lines of equal sea-level pressure (isobars) every 4 hPa (2 when the pressure differs little across the region), drawn on this device from the fetched forecast; H marks high pressure (usually settled weather), L low pressure (cloud, wind, rain more likely). Wind blows roughly along the isobars and is stronger where they lie close together. Move the slider for the next 3 days.' : 'Fetch a forecast to draw the synoptic chart.'}</div>`;
     return `<div id="wmap" class="wmap"></div>${slider}<div class="layers">${ck('wind', 'Wind')} ${ck('pres', 'Pressure')} ${ck('cloud', 'Clouds (satellite)')}</div>
       <div class="small">${g && g.pts ? 'Wind at 10 m in km/h: the arrow points where the wind blows (green under 15, yellow under 30, orange under 45, red 45 and more); pressure at sea level in hPa. From the forecast fetched with the rest; move the slider for the next 3 days. Zoom out for the regional picture, in for the site.' : 'Fetch a forecast to lay the wind and pressure over the map.'} Base map: our own drawing of OpenStreetMap data with English names; it is on the device, so it works with no network.</div>`;
   }
@@ -363,22 +362,67 @@
     const swap = () => { if (map.getZoom() >= 8) { map.removeLayer(reg); loc.addTo(map); } else { map.removeLayer(loc); reg.addTo(map); } putLabels(); };
     map.on('zoomend', swap); map.on('moveend', putLabels); swap();
   }
-  function mapInit(R) {
+  // Isobars: the grid's sea-level pressure is smoothed (over high, cold ground it is noisy from point to point),
+  // refined four times by bilinear interpolation, then traced by marching squares. Every 4 hPa, or 2 when the range is small.
+  function isobars(g, k) {
+    const N = Math.round(Math.sqrt(g.pts.length)), lat0 = g.pts[0].lat, lat1 = g.pts[(N - 1) * N].lat, lon0 = g.pts[0].lon, lon1 = g.pts[N - 1].lon;
+    let F = Array.from({ length: N }, (_, i) => Array.from({ length: N }, (_, j) => g.pts[i * N + j].p[k]));
+    for (let pass = 0; pass < 2; pass++) F = F.map((row, i) => row.map((_, j) => { let s = 0, n = 0; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const r = F[i + a]; if (r && r[j + b] != null) { const w = a || b ? 1 : 2; s += r[j + b] * w; n += w; } } return s / n; }));
+    const R = 4, M = (N - 1) * R + 1, la = (i) => lat0 + (lat1 - lat0) * i / (M - 1), lo = (j) => lon0 + (lon1 - lon0) * j / (M - 1);
+    const G = Array.from({ length: M }, (_, i) => Array.from({ length: M }, (_, j) => { const y = i / R, x = j / R, i0 = Math.min(N - 2, Math.floor(y)), j0 = Math.min(N - 2, Math.floor(x)), ty = y - i0, tx = x - j0;
+      return F[i0][j0] * (1 - ty) * (1 - tx) + F[i0][j0 + 1] * (1 - ty) * tx + F[i0 + 1][j0] * ty * (1 - tx) + F[i0 + 1][j0 + 1] * ty * tx; }));
+    const flat = G.flat(), mn = Math.min(...flat), mx = Math.max(...flat), step = mx - mn < 12 ? 2 : 4, lines = {};
+    for (let L0 = Math.ceil(mn / step) * step; L0 <= mx; L0 += step) {
+      const segs = [];
+      for (let i = 0; i < M - 1; i++) for (let j = 0; j < M - 1; j++) {
+        const v = [G[i][j], G[i][j + 1], G[i + 1][j + 1], G[i + 1][j]].map((x) => (x === L0 ? x + 1e-6 : x));
+        const c = [[la(i), lo(j)], [la(i), lo(j + 1)], [la(i + 1), lo(j + 1)], [la(i + 1), lo(j)]], pts = [];
+        for (let e = 0; e < 4; e++) { const a = v[e], b = v[(e + 1) % 4]; if ((a - L0) * (b - L0) < 0) { const t = (L0 - a) / (b - a), p0 = c[e], p1 = c[(e + 1) % 4]; pts.push([p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t]); } }
+        if (pts.length === 2) segs.push(pts);
+        else if (pts.length === 4) { const mid = (v[0] + v[1] + v[2] + v[3]) / 4; if ((mid - L0) * (v[0] - L0) > 0) segs.push([pts[0], pts[1]], [pts[2], pts[3]]); else segs.push([pts[0], pts[3]], [pts[1], pts[2]]); }
+      }
+      lines[L0] = segs;
+    }
+    const ext = [];
+    for (let i = 1; i < N - 1; i++) for (let j = 1; j < N - 1; j++) {
+      const v = F[i][j], nb = []; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (a || b) nb.push(F[i + a][j + b]);
+      if (nb.every((x) => v > x)) ext.push(['H', g.pts[i * N].lat, g.pts[j].lon, Math.round(v)]); else if (nb.every((x) => v < x)) ext.push(['L', g.pts[i * N].lat, g.pts[j].lon, Math.round(v)]);
+    }
+    return { lines, ext, step };
+  }
+  function mapInit(R, mode) {
     if (MAP) { MAP.remove(); MAP = null; }
-    const L0 = store.get('layers', { wind: true, pres: true, cloud: false });
-    MAP = L.map('wmap', { zoomControl: true }).setView([place.lat, place.lon], { zbk: 9, egd: 11, jlm: 10 }[place.key] || 9);
+    const L0 = mode === 'syn' ? { wind: false, pres: false, cloud: false } : store.get('layers', { wind: true, pres: true, cloud: false });
+    MAP = L.map('wmap', { zoomControl: true });
+    const gb = CURRENT && CURRENT.grid && CURRENT.grid.box;
+    if (mode === 'syn' && gb) MAP.fitBounds([[gb[0], gb[1]], [gb[2], gb[3]]]); else MAP.setView([place.lat, place.lon], { zbk: 9, egd: 11, jlm: 10 }[place.key] || 9);
     drawBasemap(MAP);
+    const syn = L.layerGroup().addTo(MAP);
+    const drawSyn = (k) => {
+      syn.clearLayers();
+      const g = CURRENT && CURRENT.grid; if (mode !== 'syn' || !g || !g.pts) return;
+      const { lines, ext } = isobars(g, k);
+      for (const [lv, segs] of Object.entries(lines)) {
+        const bold = +lv % 20 === 0;
+        for (const s of segs) syn.addLayer(L.polyline(s, { color: '#1f3f8f', weight: bold ? 2.2 : 1.3, interactive: false }));
+        const lab = segs.slice().sort((a, b) => a[0][1] - b[0][1])[Math.floor(segs.length * 0.7)]; // one label per line, toward the east
+        if (lab) syn.addLayer(L.marker(lab[0], { interactive: false, icon: L.divIcon({ className: 'isolab', html: lv, iconSize: null }) }));
+      }
+      for (const [t, a, b, v] of ext) syn.addLayer(L.marker([a, b], { interactive: false, icon: L.divIcon({ className: 'hl hl-' + t, html: `${t}<small>${v}</small>`, iconSize: null }) }));
+    };
     const cloud = place.key === 'zbk'
       ? L.tileLayer.wms('https://gibs.earthdata.nasa.gov/wms/epsg3857/best/wms.cgi', { layers: 'Himawari_AHI_Band13_Clean_Infrared', format: 'image/png', transparent: true, opacity: 0.55, attribution: 'Himawari (JMA) via NASA GIBS' })
-      : L.tileLayer.wms('https://view.eumetsat.int/geoserver/ows', { layers: 'mtg_fd:rgb_dust', format: 'image/png', transparent: true, opacity: 0.5, version: '1.3.0', attribution: '© EUMETSAT' });
+      : L.tileLayer.wms('https://view.eumetsat.int/geoserver/ows', { layers: 'mtg_fd:rgb_geocolour', format: 'image/png', transparent: true, opacity: 0.55, version: '1.3.0', attribution: '© EUMETSAT' });
     if (L0.cloud) cloud.addTo(MAP);
-    for (const s of place.sites || []) L.marker([s.lat, s.lon], { icon: L.divIcon({ className: 'site', html: `<span class="sdot"></span><span class="slab ${s.side === 'w' ? 'w' : ''}">${esc(s.name)}</span>`, iconSize: [12, 12], iconAnchor: [6, 6] }) }).addTo(MAP);
+    if (mode === 'syn') L.marker([place.lat, place.lon], { icon: L.divIcon({ className: 'site', html: `<span class="sdot"></span><span class="slab">${esc(place.key === 'zbk' ? 'ZBK' : place.name)}</span>`, iconSize: [12, 12], iconAnchor: [6, 6] }) }).addTo(MAP);
+    else for (const s of place.sites || []) L.marker([s.lat, s.lon], { icon: L.divIcon({ className: 'site', html: `<span class="sdot"></span><span class="slab ${s.side === 'w' ? 'w' : ''}">${esc(s.name)}</span>`, iconSize: [12, 12], iconAnchor: [6, 6] }) }).addTo(MAP);
     const wind = L.layerGroup(), pres = L.layerGroup();
     const col = (s) => (s < 15 ? '#2e9e44' : s < 30 ? '#c9a400' : s < 45 ? '#e07b00' : '#d0302b');
     const draw = (k) => {
       wind.clearLayers(); pres.clearLayers();
       const g = CURRENT && CURRENT.grid; if (!g || !g.pts) return;
-      const all = g.pts.map((x) => [x, 'r']).concat((g.local || []).map((x) => [x, 'l']));
+      const N = Math.round(Math.sqrt(g.pts.length)), th = N > 6 ? 2 : 1; // every other point of the 12 x 12 grid for the arrows
+      const all = g.pts.filter((x, n) => Math.floor(n / N) % th === 0 && (n % N) % th === 0).map((x) => [x, 'r']).concat((g.local || []).map((x) => [x, 'l']));
       const ps = g.pts.map((x) => x.p[k]), pmax = Math.max(...ps), pmin = Math.min(...ps);
       for (const [pt, kind] of all) {
         const s = pt.s[k], d = pt.d[k];
@@ -388,13 +432,13 @@
       }
     };
     const sl = $('#wslider'), k0 = sl ? +sl.value : 0;
-    draw(k0);
+    draw(k0); drawSyn(k0);
     if (L0.wind) wind.addTo(MAP);
     if (L0.pres) pres.addTo(MAP);
     // the regional arrows at small scales, the local ones when zoomed in to the site
     const zoomCls = () => { const el = $('#wmap'); if (el) { el.classList.toggle('zin', MAP.getZoom() >= 8); } };
     MAP.on('zoomend', zoomCls); zoomCls();
-    if (sl) sl.oninput = () => { store.set('wh', +sl.value); draw(+sl.value); $('#wtime').textContent = windTime(+sl.value); };
+    if (sl) sl.oninput = () => { store.set('wh', +sl.value); draw(+sl.value); drawSyn(+sl.value); $('#wtime').textContent = windTime(+sl.value); };
     document.querySelectorAll('#regional [data-layer]').forEach((c) => { c.onchange = () => {
       const st = store.get('layers', { wind: true, pres: true, cloud: false }); st[c.dataset.layer] = c.checked; store.set('layers', st);
       const lay = { wind, pres, cloud }[c.dataset.layer]; if (c.checked) lay.addTo(MAP); else MAP.removeLayer(lay); }; });
@@ -463,7 +507,7 @@
         <span>Visibility</span><span><input name="vis" type="number" step="0.1" min="0" style="width:80px"> km (to the farthest thing you can see; optional)</span>
         <span>Thermometer</span><span><input name="temp" type="number" step="0.1" style="width:80px"> °C in the shade (optional)</span>
         <span>Description</span><textarea name="note" placeholder="What you see: clouds building in the west, wind turning, dust on the horizon..."></textarea>
-        <span></span><span><button type="submit">Save observation</button> <span id="obsmsg" class="small"></span></span></form>` : '<p class="small">Only the Admin records sky observations.</p>') +
+        <span></span><span><button type="submit">Save observation</button> <span id="obsmsg" class="small"></span></span></form>` : '<p class="small">Only the Admin or the PI records sky observations.</p>') +
       (mine.length ? '<h3 class="small">Recent observations</h3>' + mine.map((o) => `<div class="obsitem"><b>${fmt(new Date(o.t), place.tz, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</b> local · ${esc(o.by || 'Admin')} · cloud ${o.okta}/8 ${esc((OBS_CHOICES.cloud.find((c) => c[0] === o.cloud) || ['', ''])[1])}${o.precip !== 'none' ? ' · ' + esc(o.precip) : ''}${o.thunder ? ' · thunder' : ''} · wind ${esc(o.wind)} · ${esc((OBS_CHOICES.dust.find((c) => c[0] === o.dust) || ['', ''])[1])}${o.vis !== '' ? ' · vis ' + o.vis + ' km' : ''}${o.temp !== '' ? ' · ' + o.temp + '°C' : ''}
         ${o.model ? `<div class="small">Model at that hour: ${Math.round(o.model.temp)}°C, cloud ${o.model.cloud}% (${Math.round(o.model.cloud / 12.5)}/8), ${esc(wx(o.model.code)[0])}</div>` : ''}${o.note ? `<div>${esc(o.note)}</div>` : ''}
         <div class="thumbs">${(o.photos || []).map((ph) => `<img src="${ph}" alt="sky photo">`).join('')}</div>${admin ? `<button class="ghost" data-del="${o.id}">Delete</button>` : ''}</div>`).join('') +
@@ -476,7 +520,7 @@
         const photos = []; for (const file of f.photos.files) photos.push(await shrink(file));
         const t = new Date().toISOString(), rows = CURRENT ? hourRows(CURRENT) : [];
         const near = rows.length ? rows.reduce((a, r) => (Math.abs(r.at - new Date(t)) < Math.abs(a.at - new Date(t)) ? r : a), rows[0]) : null;
-        const o = { id: place.key + '-' + t, place: place.key, t, by: 'Admin', okta: +fd.get('okta'), cloud: fd.get('cloud'), precip: fd.get('precip'), thunder: !!fd.get('thunder'),
+        const o = { id: place.key + '-' + t, place: place.key, t, by: 'Admin or PI', okta: +fd.get('okta'), cloud: fd.get('cloud'), precip: fd.get('precip'), thunder: !!fd.get('thunder'),
           wind: fd.get('wind'), dust: fd.get('dust'), vis: fd.get('vis'), temp: fd.get('temp'), note: fd.get('note').trim(), photos,
           model: near ? { temp: near.temp, cloud: near.cloud, code: near.code, at: near.t } : null };
         await idbTx('readwrite', (s) => s.put(o)); await loadObs(); render();
@@ -501,7 +545,9 @@
     const band = (lo, hi, col) => `<path d="M${rows.map((r, i) => `${x0 + i * W + W / 2},${yy(r[c[hi]])}`).join(' L')} L${rows.map((r, i) => `${x0 + i * W + W / 2},${yy(r[c[lo]])}`).reverse().join(' L')} Z" fill="${col}" opacity=".35"/>`;
     const line = (k, col) => `<polyline fill="none" stroke="${col}" stroke-width="2" points="${rows.map((r, i) => `${x0 + i * W + W / 2},${yy(r[c[k]])}`).join(' ')}"/>`;
     let ticks = ''; for (let t = Math.ceil(tmin / 5) * 5; t <= tmax; t += 5) ticks += `<text x="2" y="${yy(t) + 4}" class="ax">${t}°</text><line x1="${x0}" x2="${width}" y1="${yy(t)}" y2="${yy(t)}" stroke="#eee"/>`;
-    const bars = (k, col, top) => rows.map((r, i) => `<rect x="${x0 + i * W + 1}" y="${top + 30 - r[c[k]] * 0.3}" width="${W - 2}" height="${r[c[k]] * 0.3}" fill="${col}"><title>${r[c[k]]}%</title></rect>`).join('');
+    // bars scaled to the month's largest value (owner, 2026-12-19: low values must still show), the largest written beside them
+    const bars = (k, col, top) => { const mx = Math.max(5, ...rows.map((r) => r[c[k]] || 0)), f = 30 / mx;
+      return rows.map((r, i) => `<rect x="${x0 + i * W + 1}" y="${top + 30 - Math.max(1, (r[c[k]] || 0) * f)}" width="${W - 2}" height="${Math.max(1, (r[c[k]] || 0) * f)}" fill="${col}"><title>${r[c[k]]}%</title></rect>`).join('') + `<text x="${width - 2}" y="${top + 8}" class="ax" text-anchor="end">top ${mx}%</text>`; };
     const days = rows.map((r, i) => (i % 5 === 0 ? `<text x="${x0 + i * W + W / 2}" y="${H + 80}" class="dl">${i + 1}</text>` : '')).join('');
     const svg = `<svg viewBox="0 0 ${width} ${H + 86}" width="100%">${ticks}${band('tx10', 'tx90', '#d9534f')}${band('tn10', 'tn90', '#337ab7')}${line('tx50', '#c9302c')}${line('tn50', '#286090')}
       ${bars('wet', '#2b7bb9', H + 2)}${bars('dust', '#b8860b', H + 36)}<text x="2" y="${H + 26}" class="ax">rain</text><text x="2" y="${H + 60}" class="ax">dust</text>${days}</svg>`;
@@ -509,7 +555,7 @@
     const monthName = new Date(first).toLocaleDateString('en-GB', { month: 'long', timeZone: 'UTC' });
     el.innerHTML = `<label>Month <select id="cmonth">${Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}" ${i + 1 === m ? 'selected' : ''}>${new Date(Date.UTC(2027, i, 1)).toLocaleDateString('en-GB', { month: 'long', timeZone: 'UTC' })}</option>`).join('')}</select></label>
       <p><b>${monthName} 2027 at ${esc(place.name)}: what the last 30 years (${esc(CLIMATE.years)}) make likely.</b> This is a climate outlook, not a forecast.</p>${svg}
-      <div class="small">Red band: highest temperature of the day, the middle 80% of years (line: the typical value). Blue: lowest temperature. Blue bars: chance of a day with 1 mm of rain or more. Brown bars: chance of a dusty or hazy day (aerosol depth over 0.4).</div>
+      <div class="small">Red band: highest temperature of the day, the middle 80% of years (line: the typical value). Blue: lowest temperature. Blue bars: chance of a day with 1 mm of rain or more; brown bars: chance of a dusty or hazy day (aerosol depth over 0.4). Each row of bars is scaled to its own highest value, written at its right ("top 40%"), so that small chances still show.</div>
       <div class="hscroll"><table class="days"><tr><th></th><th>Typical</th><th>Cool year</th><th>Hot year</th></tr>
       <tr><td>Highest of the day</td><td>${avg('tx50').toFixed(0)}°C</td><td>${avg('tx10').toFixed(0)}°C</td><td>${avg('tx90').toFixed(0)}°C</td></tr>
       <tr><td>Lowest of the day</td><td>${avg('tn50').toFixed(0)}°C</td><td>${avg('tn10').toFixed(0)}°C</td><td>${avg('tn90').toFixed(0)}°C</td></tr>

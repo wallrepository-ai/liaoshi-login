@@ -84,17 +84,19 @@
     const inc = Math.atan2(sdist * Math.sin(phi), m.dist - sdist * Math.cos(phi));
     const angle = Math.atan2(Math.cos(s.dec) * Math.sin(s.ra - m.ra), Math.sin(s.dec) * Math.cos(m.dec) - Math.cos(s.dec) * Math.sin(m.dec) * Math.cos(s.ra - m.ra));
     const fraction = (1 + Math.cos(inc)) / 2, phase = 0.5 + 0.5 * inc * (angle < 0 ? -1 : 1) / Math.PI;
-    const names = ['New moon', 'Waxing crescent', 'First quarter', 'Waxing gibbous', 'Full moon', 'Waning gibbous', 'Last quarter', 'Waning crescent'];
+    const names = ['New moon (dark)', 'Growing, thin', 'Growing, half', 'Growing, nearly full', 'Full moon', 'Shrinking, nearly full', 'Shrinking, half', 'Shrinking, thin']; // plain words (owner, 2026-12-19)
     const name = names[Math.floor(((phase + 1 / 16) % 1) * 8)];
     return { fraction, phase, name };
   }
   // A small SVG of the moon's lit shape (as seen from the northern hemisphere).
+  // A small picture of the moon's lit shape: a dark box, a dim disc for the shadow and a vivid yellow lit part
+  // (owner, 2026-12-19: option D of four compared), as seen from the northern hemisphere.
   function moonSvg(phase, size) {
-    const r = size / 2 - 1, c = size / 2, k = Math.cos(phase * 2 * Math.PI); // 1 new, -1 full
+    const pad = size * 0.12, r = size / 2 - pad, c = size / 2, k = Math.cos(phase * 2 * Math.PI); // 1 new, -1 full
     const waxing = phase < 0.5, rx = Math.abs(k) * r;
     const lit = waxing ? 1 : 0, sweepInner = (k > 0) === waxing ? 0 : 1;
     const d = `M${c},${c - r} A${r},${r} 0 0 ${lit} ${c},${c + r} A${rx},${r} 0 0 ${sweepInner} ${c},${c - r}Z`;
-    return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true"><circle cx="${c}" cy="${c}" r="${r}" fill="#39424e"/><path d="${d}" fill="#f4e9b0"/></svg>`;
+    return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true"><rect width="${size}" height="${size}" rx="${size * 0.2}" fill="#2f3a46"/><circle cx="${c}" cy="${c}" r="${r}" fill="#4d5966"/><path d="${d}" fill="#ffd21a"/></svg>`;
   }
   g.Astro = { sunTimes, moonTimes, moonPhase, moonSvg, moonAltitude };
 })(typeof window !== 'undefined' ? window : globalThis);
