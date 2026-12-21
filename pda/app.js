@@ -5,7 +5,7 @@
 // Owner's rule (2026-12-15): the app never tests whether there is a network. It touches the network only when the
 // user presses Sync now or sends the report.
 'use strict';
-const APP_VERSION = '0.33'; // versions are 0.N until the app is stable, then 1.0 (owner, 2026-12-18); before 0.25 they were called trial-N
+const APP_VERSION = '0.34'; // versions are 0.N until the app is stable, then 1.0 (owner, 2026-12-18); before 0.25 they were called trial-N
 const CFG = window.PDA_CONFIG || { code: 'PDA', name: 'PhotoDocoApp', project: 'ZBK' }; // name, mailbox and project: pda-config.js
 const API = 'https://mzjfnyjparfdeiohlxoa.supabase.co/functions/v1/pda-sync';
 const $ = (id) => document.getElementById(id);
@@ -574,12 +574,55 @@ function readingsField(w, ans, key, after) {
 // ---------- number blocks (trial 14): each tablet takes blocks of numbers for an area from the cloud, so that two
 // tablets offline in one area never give the same number. With no numbers left the number is provisional. ----------
 // The table of feature types (0.32): Admin and PI change it here; it is kept on the device and shared through the cloud.
-async function ftLoad() { const v = await get('kv', 'feature_types'); if (Array.isArray(v) && v.length) FEATURE_TYPES = v; const st = await get('kv', 'sites'); if (sitesOk(st)) SITES = st; }
+// Known locations on the map (0.34; owner, 2026-12-21): layers of points that came from the team's tables, first the
+// auger holes in which artifacts were found and a few other places (kilns, garrisons). They come with Sync (operation
+// lists, table pda.survey_points), stay on the device, and each opens a card with its attributes. The most promising
+// ones are drawn larger and in a vivid color so that they stand out on the orthophoto.
+let SPOTS = [], spotLayer = null;
+const SPOT_SITES = { ZK: 'Zuun Kherem', BK: 'Baruun Kherem', ZBK: 'ZBK' };
+const SPOT_COUNTS = [['bone', 'Bone'], ['tiles', 'Tiles'], ['body_sherds', 'Body sherds'], ['rim', 'Rims'], ['base', 'Bases'], ['metal', 'Metal'], ['charcoal', 'Charcoal'], ['total', 'Total artifacts']];
+const spotAuger = (s) => /^Auger/.test(s.layer);
+const spotTitle = (s) => (spotAuger(s) ? 'Auger point ' + s.point : s.point);
+async function spotsKeep(list) { if (!Array.isArray(list)) return; SPOTS = list.map((s) => ({ ...s, lat: s.lat === null ? null : Number(s.lat), lon: s.lon === null ? null : Number(s.lon) })); await put('kv', SPOTS, 'survey_points'); spotsRender(); spotsList(); }
+function spotsRender() {
+  if (!map || !spotLayer) return; spotLayer.clearLayers(); if (!PL.show.locs) return; const z = map.getZoom();
+  const dot = (s, o) => L.circleMarker([s.lat, s.lon], { pane: 'plocs', interactive: false, color: '#fff', weight: o.w, radius: o.r, fillColor: o.c, fillOpacity: 1 }).addTo(spotLayer);
+  const tag = (s, html, col, off) => L.marker([s.lat, s.lon], { interactive: false, pane: 'plocs', icon: L.divIcon({ className: 'ml', html: '<b style="color:' + col + ';position:relative;left:' + (off || 9) + 'px;top:-9px">' + html + '</b>', iconSize: null }) }).addTo(spotLayer);
+  const on = SPOTS.filter((s) => s.lat !== null);
+  for (const s of on.filter((x) => !x.promising && spotAuger(x))) { dot(s, { r: 5, w: 1, c: '#f2c400' }); if (z >= 18) tag(s, s.point, '#5a4700'); }
+  for (const s of on.filter((x) => !spotAuger(x))) { dot(s, { r: 7, w: 2, c: '#00a6d6' }); if (z >= 13) tag(s, esc(s.point), '#005f7a'); }
+  for (const s of on.filter((x) => x.promising)) { L.circleMarker([s.lat, s.lon], { pane: 'plocs', interactive: false, color: '#ff00c8', weight: 2, radius: 15, fill: false, opacity: 0.55 }).addTo(spotLayer); dot(s, { r: 10, w: 2.5, c: '#ff00c8' }); if (z >= 15) tag(s, (s.priority ? '#' + s.priority + ' · ' : '') + s.point, '#b0008a', 18); }
+}
+function spotAtClick(e) { // the nearest location within a finger's width of the touch
+  if (!PL.show.locs || PL.tool !== 'move') return; const p = map.latLngToContainerPoint(e.latlng); let best = null, bd = 22;
+  for (const s of SPOTS) { if (s.lat === null) continue; const d = map.latLngToContainerPoint([s.lat, s.lon]).distanceTo(p) - (s.promising ? 6 : 0); if (d < bd) { bd = d; best = s; } }
+  if (best) spotCard(best);
+}
+function spotCard(s) {
+  const a = s.attrs || {}, box = $('spotCard'); let h = '<div style="display:flex;justify-content:space-between;align-items:start;gap:8px"><div><b style="font-size:17px">' + esc(spotTitle(s)) + '</b><br><span class="sm">' + esc(s.layer) + ' · site ' + esc(s.site) + (SPOT_SITES[s.site] && SPOT_SITES[s.site] !== s.site ? ' (' + SPOT_SITES[s.site] + ')' : '') + '</span></div><span class="chip" id="spotClose">Close</span></div>';
+  if (s.promising) h += '<div style="margin:6px 0"><span style="background:#ff00c8;color:#fff;border-radius:10px;padding:3px 10px;font-weight:bold">Most promising' + (s.priority ? ' · priority #' + s.priority : '') + '</span></div>';
+  if (spotAuger(s)) h += '<table class="spt">' + SPOT_COUNTS.map(([k, n]) => '<tr' + (k === 'total' ? ' style="font-weight:bold;border-top:1px solid #9aa7b4"' : a[k] ? '' : ' style="color:#9aa7b4"') + '><td>' + n + '</td><td style="text-align:right">' + (a[k] ?? '') + '</td></tr>').join('') + '</table>';
+  if (s.lat === null) h += '<div class="sm warn">The table gives no coordinates for this location, so it has no dot on the map.</div>';
+  else { h += '<div class="sm" style="margin-top:6px">WGS84: ' + s.lat.toFixed(5) + ', ' + s.lon.toFixed(5) + (a.utm_e ? '<br>UTM zone 49 north: ' + a.utm_e + ' E, ' + a.utm_n + ' N' + (a.utm_computed ? ' (computed from WGS84; the table leaves it empty)' : '') : '');
+    if (S.pos) { const m = geoMeasure([[S.pos.lat, S.pos.lon], [s.lat, s.lon]], false).length_m; h += '<br>From you: ' + (m >= 1000 ? (m / 1000).toFixed(1) + ' km' : Math.round(m) + ' m'); } h += '</div>'; }
+  box.innerHTML = h; box.style.display = 'block'; $('spotClose').onclick = () => { box.style.display = 'none'; };
+}
+function spotsList() {
+  const box = $('spotList'); if (!box) return; $('spotSum').textContent = SPOTS.length ? 'Locations: ' + SPOTS.length + ' (' + SPOTS.filter((s) => s.promising).length + ' most promising)' : 'Locations: none on this device yet (they come with Sync)';
+  box.innerHTML = ''; let last = '';
+  const group = (s) => (s.promising ? 'Most promising' : s.layer);
+  for (const s of [...SPOTS].sort((x, y) => (y.promising - x.promising) || ((x.priority || 9) - (y.priority || 9)) || (spotAuger(y) - spotAuger(x)) || ((y.attrs.total || 0) - (x.attrs.total || 0)))) {
+    if (group(s) !== last) { last = group(s); const hd = document.createElement('div'); hd.className = 'sgrp'; hd.textContent = last; box.appendChild(hd); }
+    const c = document.createElement('span'); c.className = 'chip' + (s.promising ? ' spp' : ''); c.dataset.spot = s.site + ' ' + s.point; c.style.padding = '4px 9px';
+    c.textContent = (s.priority ? '#' + s.priority + ' ' : '') + s.site + ' ' + s.point + (spotAuger(s) ? ' · ' + (s.attrs.total ?? '') : '') + (s.lat === null ? ' · no coordinates' : '');
+    c.onclick = () => { if (s.lat !== null && map) { PL.show.locs = true; plTools(); spotsRender(); map.setView([s.lat, s.lon], Math.max(map.getZoom(), 18)); } spotCard(s); }; box.appendChild(c); }
+}
+async function ftLoad() { const v = await get('kv', 'feature_types'); if (Array.isArray(v) && v.length) FEATURE_TYPES = v; const st = await get('kv', 'sites'); if (sitesOk(st)) SITES = st; const sp = await get('kv', 'survey_points'); if (Array.isArray(sp)) SPOTS = sp; }
 async function ftSync() {
   const dirty = await get('kv', 'feature_types_dirty');
   if (!dirty) { /* nothing to send: only read the team's tables below */ } else if (isFull() && S.user.token) { await api('lists_put', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ device: S.device, token: S.user.token, key: 'feature_types', list: FEATURE_TYPES }) }); await put('kv', false, 'feature_types_dirty'); }
-  else { const r0 = await api('lists'); if (sitesOk(r0.sites)) { SITES = r0.sites; await put('kv', SITES, 'sites'); } return; } // a change made here that could not be sent stays until it can; the sites are read all the same
-  const r = await api('lists'); if (sitesOk(r.sites)) { SITES = r.sites; await put('kv', SITES, 'sites'); } if (Array.isArray(r.feature_types) && r.feature_types.length) { FEATURE_TYPES = r.feature_types; await put('kv', FEATURE_TYPES, 'feature_types'); }
+  else { const r0 = await api('lists'); if (sitesOk(r0.sites)) { SITES = r0.sites; await put('kv', SITES, 'sites'); } await spotsKeep(r0.locations); return; } // a change made here that could not be sent stays until it can; the sites are read all the same
+  const r = await api('lists'); if (sitesOk(r.sites)) { SITES = r.sites; await put('kv', SITES, 'sites'); } await spotsKeep(r.locations); if (Array.isArray(r.feature_types) && r.feature_types.length) { FEATURE_TYPES = r.feature_types; await put('kv', FEATURE_TYPES, 'feature_types'); }
 }
 async function ftKeep(list) { FEATURE_TYPES = list; await put('kv', list, 'feature_types'); await put('kv', true, 'feature_types_dirty'); ftShow(); $('ftMsg').textContent = 'Kept on this device.';
   ftSync().then(() => { $('ftMsg').textContent = S.user.token ? 'Kept, and shared with the team.' : 'Kept on this device. Sign in with your email to share it with the team.'; ftShow(); }, (e) => { $('ftMsg').textContent = 'Kept on this device; it is shared at the next Sync (' + e.message + ').'; }); }
@@ -864,10 +907,10 @@ function skInit() { const c = $('sk'); const xy = (e) => { const r = c.getBoundi
 
 // ---------- drawing on the map (trial 12): the daily top plan is the drawing layer of an area and a day, kept in
 // real coordinates, over any background: the offline layers, an imported orthophoto, a white sheet, a metric grid ----------
-const PL = { items: [], tool: 'move', color: '#c0392b', area: 'A', key: '', show: { ortho: true, mm: false, outline: true, fills: true, shapes: true, labels: true, levels: true, records: true },
+const PL = { items: [], tool: 'move', color: '#c0392b', area: 'A', key: '', show: { ortho: true, mm: false, outline: true, fills: true, shapes: true, labels: true, levels: true, records: true, locs: true },
   cur: null, poly: null, drag: null, penAt: 0, recs: [], forDraft: false, note: '', orthos: [], active: false };
 const PL_COL = { L: '#c0392b', F: '#1e7a3c', W: '#1e7a3c', B: '#1f4fa8', A: '#7a3c9a', S: '#7a3c9a' };
-const PL_LAYERS = [['ortho', 'Orthophoto'], ['mm', 'Metric grid'], ['outline', 'Drawing'], ['fills', 'Fills'], ['shapes', 'Shapes'], ['labels', 'Labels'], ['levels', 'Levels'], ['records', 'Record points']];
+const PL_LAYERS = [['ortho', 'Orthophoto'], ['mm', 'Metric grid'], ['outline', 'Drawing'], ['fills', 'Fills'], ['shapes', 'Shapes'], ['labels', 'Labels'], ['levels', 'Levels'], ['records', 'Record points'], ['locs', 'Locations']];
 const layerOf = (it) => (it.t === 's' ? (it.fill ? 'fills' : 'outline') : it.t === 'p' ? 'shapes' : it.t === 'l' ? 'labels' : 'levels');
 const polyArea = (pts) => Math.abs(pts.reduce((a, p, i) => { const q = pts[(i + 1) % pts.length]; return a + p[0] * q[1] - q[0] * p[1]; }, 0) / 2);
 const today = () => times().ub.slice(0, 10);
@@ -896,6 +939,7 @@ function plRender() {
     else txt(it.at, '<b style="color:#000">▪ ' + it.text + '</b>'); }
   if (PL.poly) { L.polyline(PL.poly.pts, { color: '#b5532a', weight: 2, dashArray: '6 5', interactive: false, pane: 'pdraw' }).addTo(drawLayer); for (const p of PL.poly.pts) L.circleMarker(p, { radius: 5, color: '#b5532a', fillOpacity: 1, interactive: false, pane: 'pdraw' }).addTo(drawLayer); }
   if (PL.show.records) recLayer.addTo(map); else map.removeLayer(recLayer);
+  spotsRender();
   if (PL.show.mm) mmLayer.addTo(map); else map.removeLayer(mmLayer);
   for (const o of PL.orthos) { if (PL.show.ortho) o.overlay.addTo(map); else map.removeLayer(o.overlay); o.overlay.setOpacity($('orthoOp').value / 100); }
   $('plHdr').innerHTML = plHeaderText().map((l, i) => (i ? l : '<b>' + l + '</b>')).join('<br>');
@@ -932,8 +976,8 @@ const penNow = () => Date.now() - PL.penAt < 60000;
 const plDrag = () => { if (map) map.dragging[PL.tool === 'move' || penNow() ? 'enable' : 'disable'](); }; // under a drawing tool the map itself is held still
 // The order of the map's layers (0.32): the orthophoto lies at the bottom, the metric grid, the drawing and the record
 // points above it; a touch on a name brings that layer to the top, and the order is kept on the device.
-const PL_ORDER_STD = ['ortho', 'mm', 'draw', 'recs'], PL_ORDER_NAMES = { ortho: 'Orthophoto', mm: 'Metric grid', draw: 'Drawing', recs: 'Record points' };
-let plOrder = PL_ORDER_STD.slice(); try { const v = JSON.parse(localStorage.getItem('pda:order') || 'null'); if (Array.isArray(v) && v.length === 4 && PL_ORDER_STD.every((k) => v.includes(k))) plOrder = v; } catch (e) { /* the standard order */ }
+const PL_ORDER_STD = ['ortho', 'mm', 'locs', 'draw', 'recs'], PL_ORDER_NAMES = { ortho: 'Orthophoto', mm: 'Metric grid', locs: 'Locations', draw: 'Drawing', recs: 'Record points' };
+let plOrder = PL_ORDER_STD.slice(); try { const v = JSON.parse(localStorage.getItem('pda:order') || 'null'); if (Array.isArray(v) && v.length === PL_ORDER_STD.length && PL_ORDER_STD.every((k) => v.includes(k))) plOrder = v; else if (Array.isArray(v) && v.length === 4 && !v.includes('locs')) { const i = v.indexOf('ortho'); plOrder = [...v.slice(0, i + 1), 'locs', ...v.slice(i + 1)]; } } catch (e) { /* the standard order */ }
 function plOrderApply() {
   if (map) plOrder.forEach((k, i) => { map.getPane('p' + k).style.zIndex = 250 + i * 35; });
   const box = $('plOrder'); box.innerHTML = '<span class="sm">Layers, bottom first (touch one to bring it to the top): </span>';
@@ -1206,6 +1250,7 @@ async function showMap() {
     $('baseSel').value = 'a'; $('overSel').value = 'b'; $('baseSel').onchange = $('overSel').onchange = applyLayers; $('op').oninput = applyLayers;
     meMarker = L.circleMarker(S.pos ? [S.pos.lat, S.pos.lon] : [47.9, 106.9], { radius: 8, color: '#fff', weight: 2, fillColor: '#1e63d6', fillOpacity: 1 }).addTo(map);
     recLayer = L.layerGroup().addTo(map); drawLayer = L.layerGroup().addTo(map); for (const k of PL_ORDER_STD) map.createPane('p' + k); plOrderApply(); plDrag(); applyLayers();
+    spotLayer = L.layerGroup().addTo(map); map.on('click', spotAtClick); map.on('zoomend', spotsRender); spotsList();
     // A metric grid in place of millimetric paper: lines every 10 m, 1 m or 10 cm by the zoom, heavier at every tenth.
     const lat0 = map.getCenter().lat; const MM = L.GridLayer.extend({ createTile(coords) { const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'); const b = this._tileCoordsToBounds(coords);
       const step = coords.z >= 23 ? 0.1 : coords.z >= 20 ? 1 : 10, dLat = step / 110540, dLon = step / (111320 * Math.cos(lat0 * Math.PI / 180));
@@ -1423,7 +1468,7 @@ async function wipe() {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   $('updApp').onclick = updateApp; $('updMsg').textContent = 'This device has version ' + APP_VERSION + '.';
   S.device = await get('kv', 'device'); if (!S.device) { S.device = uuid(); await put('kv', S.device, 'device'); }
-  await ftLoad();
+  await ftLoad(); if (!SPOTS.length && navigator.onLine) ftSync().catch(() => { /* the known locations come at the next Sync */ });
   S.user = fitUser(await get('kv', 'user') || null); S.name = S.user ? S.user.name : ''; S.role = S.user ? S.user.role : '';
   if (S.user && S.user.was) { await put('kv', S.user, 'user'); setTimeout(() => alert('The role ' + S.user.was + ' now comes from the team list. You are signed in as Team member. To get your role back, touch your name at the top and sign in with your email.'), 800); }
   if (!(await get('kv', 'battery_start'))) try { const b = await navigator.getBattery(); await put('kv', { level: Math.round(b.level * 100), at: new Date().toISOString() }, 'battery_start'); } catch (e) { /* not offered */ }
