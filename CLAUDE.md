@@ -3,7 +3,7 @@
 ## What this repository is
 
 The public GitHub Pages host for the project's connector sign-in pages. It holds
-fourteen static HTML files, a README, the folders `pages/` (the project pages) and `toc/` (the tables of contents), generated from the database. No build step, no dependencies, no secrets.
+fifteen static HTML files, a README, the folders `pages/` (the project pages) and `toc/` (the tables of contents), generated from the database. No build step, no dependencies, no secrets.
 
 Served at: https://wallrepository-ai.github.io/liaoshi-login/
 
