@@ -5,7 +5,7 @@
 // Owner's rule (2026-12-15): the app never tests whether there is a network. It touches the network only when the
 // user presses Sync now or sends the report.
 'use strict';
-const APP_VERSION = '0.34'; // versions are 0.N until the app is stable, then 1.0 (owner, 2026-12-18); before 0.25 they were called trial-N
+const APP_VERSION = '0.35'; // versions are 0.N until the app is stable, then 1.0 (owner, 2026-12-18); before 0.25 they were called trial-N
 const CFG = window.PDA_CONFIG || { code: 'PDA', name: 'PhotoDocoApp', project: 'ZBK' }; // name, mailbox and project: pda-config.js
 const API = 'https://mzjfnyjparfdeiohlxoa.supabase.co/functions/v1/pda-sync';
 const $ = (id) => document.getElementById(id);

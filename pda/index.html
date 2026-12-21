@@ -31,13 +31,14 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
 .th{position:relative;display:inline-block}.th b{position:absolute;right:0;top:0;background:#b5532a;color:#fff;border-radius:12px;width:24px;height:24px;text-align:center;line-height:24px}
 .dfield{border:1px solid #d6dde3;border-radius:8px;padding:8px;margin:8px 0;background:#fff}.dfield input[type=text]{margin-top:6px}
 .spt{border-collapse:collapse;margin-top:4px;min-width:200px}.spt td{padding:2px 8px 2px 0;font-size:14px}.chip.spp{border-color:#ff00c8;color:#b0008a;font-weight:bold}
+#map.leaflet-container{touch-action:none!important}/* 0.35: the browser itself must never scroll the page from a touch on the map: under a drawing tool the map's own dragging is off, Leaflet then allows the browser to pan, and the page moved and cut every pen stroke after two points (tester, 2026-12-21) */
 #mapWrap{position:relative}#spotCard{display:none;position:absolute;left:8px;bottom:8px;z-index:1200;background:#fff;border:1px solid #9aa7b4;border-radius:10px;padding:10px 12px;max-width:min(340px,calc(100% - 16px));box-shadow:0 2px 10px rgba(0,0,0,.3)}
 .ml{white-space:nowrap;font:13px Arial;text-shadow:0 0 3px #fff,0 0 3px #fff;width:auto!important;height:auto!important}
 .tl{position:absolute;left:3px;top:2px;font-size:9px;color:#000a}
 </style></head><body>
 <div id="busy" style="display:none;position:fixed;top:0;left:0;right:0;z-index:3000;background:#b5532a;color:#fff;padding:16px 14px;font-weight:bold;font-size:18px;text-align:center;line-height:1.35"><span id="busyT"></span></div>
 <div id="top"><span><span id="back" style="visibility:hidden;border:1.5px solid #fff;border-radius:8px;padding:3px 10px;margin-right:10px">‹ Back</span>PDA</span><span id="who"></span></div>
-<div id="st"><div class="r"><span id="stNet">version 0.34</span><span id="stClock"></span></div>
+<div id="st"><div class="r"><span id="stNet">version 0.35</span><span id="stClock"></span></div>
 <div class="r"><span>GPS accuracy<span id="stBar"><i id="stPtr"></i></span><span id="stGps">searching</span></span><span id="stPos"></span></div>
 <div class="r"><b id="stPlace"></b></div>
 <div class="r"><span id="stUp"></span><span id="stInet"></span></div>
