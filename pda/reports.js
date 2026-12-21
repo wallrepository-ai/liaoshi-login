@@ -18,8 +18,9 @@ const repMin = (o) => { const v = repLv(o); return v.length ? Math.min(...v).toF
 const repMax = (o) => { const v = repLv(o); return v.length ? Math.max(...v).toFixed(2) : ''; };
 const repUnits = (rs, area) => rs.filter((r) => (r.form === 'locus' || r.form === 'feature') && r.answers.code && (!area || r.answers.area === area));
 const repUnitOf = (b) => (b.answers.parent || '').split(' ')[0];
-const repDef = (u) => (u.answers.definition || u.answers.type || '') + (u.answers.uncertain ? ' (?)' : '');
-const repSquares = (u) => [...repArr(u.answers.squares), ...String(u.answers.square || '').split(/[,;]\s*/)].filter(Boolean);
+const REP_WEATHER = false; // no weather in the reports for now (owner, 2026-12-21); the code stays for when it returns
+const repDef = (u) => typeText(u.answers) + (u.answers.uncertain ? ' (?)' : '');
+const repSquares = (u) => [...new Set([...repArr(u.answers.squares), ...String(u.answers.square || '').split(/[,;]\s*/), ...repArr(u.assoc).map((x) => (/^Square (\S+)/.exec((x && x.title) || '') || [])[1])].filter(Boolean))]; // since 0.32 a unit is tied to its squares by association
 const repRel = (u, rel) => repArr(u.answers.relations).filter((x) => x.rel === rel).map((x) => x.to);
 function repTable(head, rows) {
   if (!rows.length) return '<p class="rsm">None.</p>';
@@ -73,7 +74,7 @@ const repAreas = (rs) => [...new Set(rs.filter((r) => r.answers && r.answers.are
 function repDaily(rs, day, area) {
   const on = rs.filter((r) => repDay(r) === day && (!area || r.answers.area === area));
   let h = repHead('Daily report · ' + day + (area ? ' · Area ' + area : ''), 'ZBK excavation: what was recorded on this day.');
-  h += '<h3>Weather</h3>' + repWeatherTable(repWeather(rs, day, day));
+  if (REP_WEATHER) h += '<h3>Weather</h3>' + repWeatherTable(repWeather(rs, day, day));
   for (const a of area ? [area] : repAreas(on)) {
     const x = on.filter((r) => r.answers.area === a), us = repUnits(x), bs = x.filter((r) => r.form === 'basket'), os = x.filter((r) => r.form === 'object'), logs = x.filter((r) => r.form === 'log');
     h += '<h2>Area ' + repEsc(a) + '</h2>';
@@ -102,7 +103,7 @@ function repWeekly(rs, end, area) {
     const logs = x.filter((r) => r.form === 'log'); h += '<h3>Day logs</h3>' + (logs.length ? logs.map((l) => '<p><b>' + repDay(l) + '</b> ' + repEsc(l.answers.text).replace(/\n/g, '<br>') + '</p>').join('') : '<p class="rsm">None.</p>');
   }
   if (!on.length) h += '<p>No records in this week.</p>';
-  h += '<h2>Weather of the week</h2>' + repWeatherTable(repWeather(rs, from, end));
+  if (REP_WEATHER) h += '<h2>Weather of the week</h2>' + repWeatherTable(repWeather(rs, from, end));
   return h;
 }
 function repSquare(rs, sq) {
@@ -138,11 +139,11 @@ function repSeason(rs) {
     h += '<h3>Objects</h3>' + repTable(OBJ_HEAD, repObjRows(oa));
     h += '<h3>To complete before the season closes</h3>' + repChecks(ua, ba);
   }
-  const wd = repWeather(rs, from || '0000', to || '9999');
-  h += '<h2 class="rbreak">Weather of the season</h2>';
+  const wd = REP_WEATHER ? repWeather(rs, from || '0000', to || '9999') : [];
+  if (REP_WEATHER) h += '<h2 class="rbreak">Weather of the season</h2>';
   if (wd.length) { const hi = wd.map((d) => d.tx).filter(Number.isFinite), rn = wd.map((d) => d.rain).filter(Number.isFinite);
     h += '<p>' + wd.length + ' days recorded' + (hi.length ? '; hottest ' + Math.max(...hi).toFixed(0) + ' °C' : '') + (rn.length ? '; ' + rn.filter((v) => v >= 1).length + ' days with 1 mm of rain or more, ' + rn.reduce((s, v) => s + v, 0).toFixed(0) + ' mm in all' : '') + '.</p>'; }
-  h += repWeatherTable(wd);
+  if (REP_WEATHER) h += repWeatherTable(wd);
   h += '<h2>Basket list of the season</h2>' + repTable(BASKET_HEAD, repBasketRows(bs, rs));
   return h;
 }
@@ -157,12 +158,12 @@ const repLevel = (o, pos) => (o && Number.isFinite(o[pos]) ? o[pos] : '');
 function accessTables(rs) {
   const us = repUnits(rs), bs = rs.filter((r) => r.form === 'basket'), os = rs.filter((r) => r.form === 'object');
   const units = us.map((u) => { const a = u.answers, mine = bs.filter((b) => repUnitOf(b) === a.code);
-    return ['ZBK', '', a.area, repNum(a.code), repDay(u), '', 'No', u.auto.person || '', '', repRel(u, 'is below').map(repNum).join(', '), repRel(u, 'is above').map(repNum).join(', '), '',
+    return [siteOf(rs, a.area) || 'ZBK', '', a.area, repNum(a.code), repDay(u), a.closed_date || '', a.closed ? 'Yes' : 'No', u.auto.person || '', '', repRel(u, 'is below').map(repNum).join(', '), repRel(u, 'is above').map(repNum).join(', '), a.dimensions || '',
       repLevel(a.upper, 'NW'), repLevel(a.upper, 'NE'), repLevel(a.upper, 'SW'), repLevel(a.upper, 'SE'), repLevel(a.lower, 'NW'), repLevel(a.lower, 'NE'), repLevel(a.lower, 'SW'), repLevel(a.lower, 'SE'),
       a.reason || '', repDef(u), '', a.matrix || a.text || '', repArr(a.relations).map((x) => x.rel + ' ' + repNum(x.to)).join('; '), '', mine.map((b) => repNum(b.answers.code)).join(', '), '', 'No',
       a.code, u.form === 'feature' ? 'Feature' : 'Locus', repSquares(u).join(', '), a.phase || '', a.uncertain ? 'Yes' : 'No', repArr(a.material).join(', '), a.orientation || '', repArr(a.relations).map((x) => x.rel + ' ' + x.to).join('; '), u.id]; });
   const baskets = bs.map((b) => { const a = b.answers, u = rs.find((x) => x.answers.code === repUnitOf(b));
-    return [repNum(a.code), repNum(repUnitOf(b)), a.upper == null ? '' : a.upper, a.lower == null ? '' : a.lower, repArr(a.contents).join(', '), u ? repDef(u) : '', a.comments || '', repDay(b), a.area, 'ZBK', 'No',
+    return [repNum(a.code), repNum(repUnitOf(b)), a.upper == null ? '' : a.upper, a.lower == null ? '' : a.lower, repArr(a.contents).join(', '), u ? repDef(u) : '', a.comments || '', repDay(b), a.area, siteOf(rs, a.area) || 'ZBK', 'No',
       a.code, repUnitOf(b), a.kept_what || '', a.discarded || '', os.filter((o) => (o.answers.basket || '').split(' ')[0] === a.code).map((o) => o.answers.code).join(', '), b.auto.person || '', b.id]; });
   const objects = os.map((o) => { const a = o.answers; return [a.code, repNum((a.basket || '').split(' ')[0]), a.area, a.type, a.level == null ? '' : a.level, a.text || '', repDay(o), 'ZBK', o.auto.person || '', o.id]; });
   return { units, baskets, objects };

@@ -15,7 +15,7 @@ button.p{background:#b5532a;border-color:#b5532a;color:#fff;font-size:19px;paddi
 label{display:block;font-size:13px;color:#56677a;margin:10px 0 3px}
 input[type=text],input[type=number],select,textarea{width:100%;border:1.5px solid #8796a5;border-radius:8px;padding:11px;font-size:16px;background:#fff}
 .auto{background:#eef3e6;border:1px dashed #7c9160;border-radius:8px;padding:8px 10px;font-size:13px;line-height:1.5}
-.chip{display:inline-block;border:1.5px solid #8796a5;border-radius:16px;padding:8px 13px;margin:3px 4px 3px 0;background:#fff}.chip.on{background:#27455c;color:#fff;border-color:#27455c}
+.chip{display:inline-block;border:1.5px solid #8796a5;border-radius:16px;padding:8px 13px;margin:3px 4px 3px 0;background:#fff}.chip.on{background:#27455c;color:#fff;border-color:#27455c}.chip.inf{background:#eef4f8;border:1.5px dashed #b9c7d3;color:#56677a}
 .li{border-bottom:1px solid #d6dde3;padding:9px 0;display:flex;justify-content:space-between;gap:10px}.li span:last-child{text-align:right}
 h4{margin:16px 0 4px;font-size:13px;color:#27455c;text-transform:uppercase;letter-spacing:.4px}
 .ok{color:#2e7032;font-weight:bold}.warn{color:#b5532a;font-weight:bold}.sm{font-size:13px;color:#56677a;line-height:1.4}
@@ -35,7 +35,7 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
 </style></head><body>
 <div id="busy" style="display:none;position:fixed;top:0;left:0;right:0;z-index:3000;background:#b5532a;color:#fff;padding:16px 14px;font-weight:bold;font-size:18px;text-align:center;line-height:1.35"><span id="busyT"></span></div>
 <div id="top"><span><span id="back" style="visibility:hidden;border:1.5px solid #fff;border-radius:8px;padding:3px 10px;margin-right:10px">‹ Back</span>PDA</span><span id="who"></span></div>
-<div id="st"><div class="r"><span id="stNet">version 0.31</span><span id="stClock"></span></div>
+<div id="st"><div class="r"><span id="stNet">version 0.32</span><span id="stClock"></span></div>
 <div class="r"><span>GPS accuracy<span id="stBar"><i id="stPtr"></i></span><span id="stGps">searching</span></span><span id="stPos"></span></div>
 <div class="r"><b id="stPlace"></b></div>
 <div class="r"><span id="stUp"></span><span id="stInet"></span></div>
@@ -45,6 +45,7 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
 <section class="scr" id="s-sign">
   <h4>Sign in</h4>
   <div class="sm">Who is working on this device now. The name and the role are written on every record.</div>
+  <div class="auto" id="signNow" style="display:none;margin-bottom:8px"></div>
   <div id="signUsers"></div>
   <h4>Sign in with your email (people on the team list)</h4>
   <div class="sm">Needs internet, once per device. Your name, role and rights come from the team list; after that the app works with no network.</div>
@@ -76,6 +77,7 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
     <button style="width:auto;margin:0;padding:9px 12px" id="plSnip">Snippet</button><button style="width:auto;margin:0;padding:9px 12px" id="plSave" class="sv">Save daily plan</button>
   </div>
   <div class="tb"><button class="cb" data-pcol="#3a3a3a" style="background:#3a3a3a"></button><button class="cb" data-pcol="#1e7a3c" style="background:#1e7a3c"></button><button class="cb" data-pcol="#c0392b" style="background:#c0392b"></button><button class="cb" data-pcol="#1f4fa8" style="background:#1f4fa8"></button><button class="cb" data-pcol="#f2c400" style="background:#f2c400"></button><button class="cb" data-pcol="#e67e22" style="background:#e67e22"></button><span id="plLayers"></span></div>
+  <div id="plOrder" style="margin:2px 0 6px"></div>
   <div class="sm warn" id="plMsg"></div>
   <div class="auto" id="plHdr" style="margin-bottom:6px"></div>
   <div id="mapWrap"><div id="map"></div></div>
@@ -126,7 +128,7 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
 <section class="scr" id="s-rec">
   <div id="recTitle"></div>
   <div class="auto" id="autoBox"></div>
-  <label>Place (filled from the table of locations; change it if it is not right)</label><input type="text" id="placeEdit" placeholder="Country, site, area, point">
+  <div id="placeRow"><label>Site (filled from the table of locations; change it if it is not right)</label><input type="text" id="placeEdit" placeholder="Country, site, area, point"></div>
   <div id="formBox"></div>
   <h4>Photos, sketch, place</h4>
   <div class="grid"><button id="addPhoto">Photo</button><button id="addSketch">Sketch</button><button id="recPoint">Point here (GPS)</button><button id="recShape">Shape on the map</button></div>
@@ -147,6 +149,7 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
   <canvas id="sk" width="900" height="1100"></canvas>
 </section>
 <section class="scr" id="s-weather"><iframe id="wxFrame" title="Weather" style="width:100%;border:0;display:block;min-height:70vh"></iframe></section>
+<section class="scr" id="s-ftypes"><h4>Feature types</h4><div class="sm">The types offered in the Feature form. "Other", written by hand, is always offered as well. A change here is kept on this device and shared with the team at Sync (Admin and PI, signed in with their email).</div><div id="ftList"></div><label>New type</label><input type="text" id="ftNew" placeholder="for example: Well"><div class="grid"><button id="ftAdd">Add</button><button id="ftStd">Back to the standard table</button></div><div class="sm warn" id="ftMsg"></div></section>
 <section class="scr" id="s-people">
   <h4>Team list: people and roles</h4>
   <div class="sm">The people who sign in with their email. Admin and PI have full rights (forms, locations, the team list, weather limits); Viewer can only look. A person added here signs in on their own device with this email; a change of role takes effect at their next sign-in. Needs internet.</div>
@@ -238,9 +241,8 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
   <div class="sm" id="pRecT">Records</div><div class="pg"><i id="pRec"></i></div>
   <div class="sm" id="pPhoT">Reduced photos and sketches</div><div class="pg"><i id="pPho"></i></div>
   <h4>Check</h4><div class="sm" id="syncMsg">Not synced yet.</div>
-  <h4>Numbers of this tablet</h4>
-  <div class="sm">Locus, feature and basket numbers come from blocks that this tablet takes from the cloud, so two tablets never give the same number. Take a block for your area (50 locus and feature numbers, 250 basket numbers) before the first field day; Sync now takes more when few are left.</div>
-  <div id="numList"></div><label>Take numbers for</label><div id="numAreas"></div><div class="sm warn" id="numMsg"></div>
+  <h4>Numbers</h4>
+  <div class="sm">Locus, feature and basket numbers are given by this tablet itself, with or without internet: the letter of the kind, the year, the area letter, the area prefix and a running number (L27B3001, B27B30001). The prefix is set in the Area record; two tablets working in one area take different prefixes, so their numbers never meet.</div>
   <h4>Full-size photos</h4>
   <div class="sm">They are large. Upload them only on a good signal, or at home. This is a separate button; Sync now never sends them.</div>
   <button id="syncFull">Upload full-size photos</button>

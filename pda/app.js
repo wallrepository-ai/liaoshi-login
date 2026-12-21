@@ -5,7 +5,7 @@
 // Owner's rule (2026-12-15): the app never tests whether there is a network. It touches the network only when the
 // user presses Sync now or sends the report.
 'use strict';
-const APP_VERSION = '0.31'; // versions are 0.N until the app is stable, then 1.0 (owner, 2026-12-18); before 0.25 they were called trial-N
+const APP_VERSION = '0.32'; // versions are 0.N until the app is stable, then 1.0 (owner, 2026-12-18); before 0.25 they were called trial-N
 const CFG = window.PDA_CONFIG || { code: 'PDA', name: 'PhotoDocoApp', project: 'ZBK' }; // name, mailbox and project: pda-config.js
 const API = 'https://mzjfnyjparfdeiohlxoa.supabase.co/functions/v1/pda-sync';
 const $ = (id) => document.getElementById(id);
@@ -19,53 +19,60 @@ const mb = (n) => (n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : n >= 
 // (L27A101), Locus and Feature as two forms, levels by compass position, stratigraphic relations in both directions.
 const AREAS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
 const LOCUS_DEFS = ['Top soil', 'Accumulation', 'Accumulation below top soil', 'Accumulation above floor', 'Debris', 'Stone collapse', 'Brick collapse', 'Fill', 'Pit fill', 'Post hole fill', 'Canal fill', 'Floor make-up', 'Ash layer', 'Sterile / geological layer', 'Cleaning'];
-const FEATURE_TYPES = ['Wall', 'Gate', 'Street', 'Floor', 'Pavement', 'Installation', 'Hearth', 'Kiln', 'Well', 'Canal', 'Pit', 'Post hole', 'Architectural element'];
+const FEATURE_STD = ['Wall', 'Floor', 'Installation', 'Hearth', 'Kiln', 'Pit']; let FEATURE_TYPES = FEATURE_STD.slice(); // the table of feature types (0.32): changed by Admin and PI in Tools, shared at Sync
+const SITES_DEFAULT = ['ZBK', 'Ein Gedi']; const sitesList = () => [...new Set([...LOCS.filter((l) => !l.withdrawn && l.level === 1).map((l) => l.name), ...SITES_DEFAULT])];
 const REL_PAIRS = [['is above', 'is below'], ['cuts', 'is cut by'], ['fills', 'is filled by'], ['abuts', 'is abutted by'], ['seals', 'is sealed by'], ['is the same as', 'is the same as'], ['is contemporary with', 'is contemporary with'], ['bonds with', 'bonds with']];
 const RELS = [...new Set(REL_PAIRS.flat())]; const REL_INV = {}; for (const [a, b] of REL_PAIRS) { REL_INV[a] = b; REL_INV[b] = a; }
 const LEVEL_POS = ['NW', 'N', 'NE', 'W', 'Center', 'E', 'SW', 'S', 'SE'];
 const strat = (recs, area) => recs.filter((r) => (r.form === 'locus' || r.form === 'feature') && r.answers.code && (!area || r.answers.area === area));
-function nextNo(recs, forms, area, kind) {
-  const mine = recs.filter((r) => forms.includes(r.form) && r.answers.area === area).map((r) => r.answers.number); const used = new Set(mine);
-  for (const [f, t] of (((S.blocks || {})[area] || {})[kind] || [])) for (let i = f; i <= t; i++) if (!used.has(i)) return i;
-  // No numbers left on this tablet for the area: a provisional number that carries the tablet's mark, so it cannot clash.
-  const tag = '-T' + S.device.slice(0, 2).toUpperCase() + '-'; return tag + (mine.filter((n) => String(n).startsWith(tag)).length + 1);
-}
-const provNote = (a) => (typeof a.number === 'string' ? '   PROVISIONAL: this tablet has no numbers left for Area ' + a.area + '. With internet, open Sync and take numbers.' : '');
+// Codes (0.32, the tester's scheme): kind letter, year, area letter, area prefix (one digit), running number within the
+// area and prefix: three digits for a locus or feature, four for a basket. L27B3001 is locus 1 of prefix 3 in area B of
+// 2027; B27B30001 is basket 1 there. The tablet numbers by itself, with or without internet: a tablet belongs to a person
+// and an area, and two tablets in one area take different prefixes (set in the Area record), so their numbers never meet.
+// A record made before 0.32 has no prefix and keeps its old code.
+const pad = (n, w) => String(n).padStart(w, '0');
+const typeText = (a) => { const t = a.definition || a.type || '', o = a.definition_other || a.type_other; return t === 'Other' && o ? o : t; };
+const areaRec = (recs, area) => recs.find((r) => r.form === 'area' && r.answers.area === area);
+const areaPrefix = (recs, area) => { const r = areaRec(recs, area); return String((r && r.answers.prefix) || '1'); };
+const siteOf = (recs, area) => { const r = areaRec(recs, area); return (r && r.answers.site) || ''; };
+function nextNo(recs, forms, area, prefix) { return Math.max(0, ...recs.filter((r) => forms.includes(r.form) && r.answers.area === area && String(r.answers.prefix || '') === prefix).map((r) => Number(r.answers.number) || 0)) + 1; }
+const takeNo = (a, recs, forms) => { if (!a.number) { a.prefix = areaPrefix(recs, a.area); a.number = nextNo(recs, forms, a.area, a.prefix); } };
+const unitCode = (letter, a, w) => letter + '27' + a.area + (a.prefix ? a.prefix + pad(a.number, w) : a.number);
 const areaField = { key: 'area', label: 'Area', type: 'chips', options: AREAS, must: true, kept: true };
 const numField = (label) => ({ key: 'number', label: label + ', given by the app', type: 'auto' });
 const stratFields = [
-  { key: 'uncertain', label: 'The definition is uncertain (?)', type: 'check' },
-  { key: 'reason', label: 'Reason for opening', type: 'text' },
-  { key: 'squares', label: 'Square(s) of this area (a wall may lie in several)', type: 'multi', options: (recs, a) => recs.filter((r) => r.form === 'square' && r.answers.area === a.area).map((r) => r.answers.name) },
-  { key: 'square', label: 'Square(s), typed, where no Square was recorded', type: 'line' }, { key: 'phase', label: 'Phase', type: 'line' },
+  { key: 'reason', label: 'Reason for opening', type: 'text' }, { key: 'phase', label: 'Phase', type: 'line' },
   { key: 'relations', label: 'Stratigraphic relations', type: 'relations' },
   { key: 'upper', label: 'Upper levels', type: 'levels' }, { key: 'lower', label: 'Lower levels', type: 'levels' } ];
-const stratDerive = (letter, forms) => (a, recs) => { if (a.area && !a.number) a.number = nextNo(recs, ['locus', 'feature'], a.area, 'unit'); a.code = a.area ? (typeof letter === 'function' ? letter(a) : letter) + '27' + a.area + a.number : null; return { number: a.code ? a.code + provNote(a) : 'choose the area first' }; };
-const belongs = { key: 'belongs', label: 'Belongs to (area, locus, feature, basket)', type: 'choice', options: (recs) => recs.filter((r) => r.answers.code).map((r) => r.answers.code + ' · ' + (r.answers.definition || r.answers.type || r.form)) };
+const stratDerive = (letter) => (a, recs) => { if (a.area) takeNo(a, recs, ['locus', 'feature']); a.code = a.area ? unitCode(typeof letter === 'function' ? letter(a) : letter, a, 3) : null; return { number: a.code || 'choose the area first' }; };
+const belongs = { key: 'belongs', label: 'Belongs to (area, locus, feature, basket)', type: 'choice', options: (recs) => recs.filter((r) => r.answers.code).map((r) => r.answers.code + ' · ' + (typeText(r.answers) || r.form)) };
 const FORMS = {
-  area: { id: 'area', version: 1, name: 'Area', about: 'An excavation area: opened once, by the area manager.', fields: [
-    { key: 'area', label: 'Area letter', type: 'chips', options: AREAS, must: true }, { key: 'name', label: 'Name of the area (for example: city wall, north gate)', type: 'line' },
+  area: { id: 'area', version: 2, name: 'Area', about: 'An excavation area of a site. It has a letter only. Opened once, by the area manager.', fields: [
+    { key: 'site', label: 'Site', type: 'chips', options: () => sitesList(), must: true, kept: true, def: () => { const pl = placeAt(S.pos); return pl ? sitesList().find((x) => pl.names.includes(x)) : undefined; } },
+    { key: 'area', label: 'Area letter', type: 'chips', options: AREAS, must: true },
+    { key: 'prefix', label: 'Area prefix: the digit that opens every locus, feature and basket number given by this tablet in this area (two tablets in one area take different digits)', type: 'chips', options: ['1', '2', '3', '4', '5', '6', '7', '8', '9'], must: true, def: '1' },
     { key: 'manager', label: 'Area manager', type: 'line', kept: true }, { key: 'text', label: 'Description', type: 'text' } ],
-    derive: (a) => { a.code = a.area ? 'Area ' + a.area : null; return {}; }, title: (a) => 'Area ' + a.area + (a.name ? ' · ' + a.name : '') },
-  locus: { id: 'locus', version: 2, name: 'Locus', about: 'A deposit: soil, fill, collapse, accumulation.', fields: [areaField, numField('Locus number'),
-    { key: 'definition', label: 'Definition', type: 'choice', options: LOCUS_DEFS, must: true }, ...stratFields,
-    { key: 'matrix', label: 'Description of matrix (hardness, color, sherds, bones)', type: 'text' } ],
-    derive: stratDerive('L'), title: (a) => a.code + ' · ' + a.definition + (a.uncertain ? ' (?)' : '') },
-  feature: { id: 'feature', version: 2, name: 'Feature', about: 'A built or cut thing: wall, floor, installation, kiln, well, canal.', fields: [areaField, numField('Feature number'),
-    { key: 'type', label: 'Type of feature', type: 'choice', options: FEATURE_TYPES, must: true }, ...stratFields,
+    derive: (a) => { a.code = a.area ? 'Area ' + a.area : null; return {}; }, title: (a) => 'Area ' + a.area + (a.site ? ' · ' + a.site : '') },
+  locus: { id: 'locus', version: 3, name: 'Locus', about: 'A deposit: soil, fill, collapse, accumulation.', fields: [areaField, numField('Locus number'),
+    { key: 'definition', label: 'Type', type: 'choice', options: [...LOCUS_DEFS, 'Other'], must: true }, { key: 'definition_other', label: 'Other type, written by hand', type: 'line', must: true, showIf: (a) => a.definition === 'Other' }, ...stratFields,
+    { key: 'matrix', label: 'Description of matrix (hardness, color, sherds, bones)', type: 'text' }, { key: 'closed', label: 'Closed (the locus was closed)', type: 'checkdate' } ],
+    derive: stratDerive('L'), title: (a) => a.code + ' · ' + typeText(a) + (a.uncertain ? ' (?)' : '') + (a.closed ? ' · closed' : '') },
+  feature: { id: 'feature', version: 3, name: 'Feature', about: 'A built or cut thing: wall, floor, installation, hearth, kiln, pit.', fields: [areaField, numField('Feature number'),
+    { key: 'type', label: 'Type of feature', type: 'choice', options: () => [...FEATURE_TYPES, 'Other'], must: true }, { key: 'type_other', label: 'Other type, written by hand', type: 'line', must: true, showIf: (a) => a.type === 'Other' }, ...stratFields,
     { key: 'orientation', label: 'Wall: orientation', type: 'chips', options: ['E-W', 'N-S', 'NE-SW', 'NW-SE'], showIf: (a) => a.type === 'Wall' },
     { key: 'material', label: 'Material', type: 'multi', options: ['Fieldstone', 'Dressed stone', 'Mudbrick', 'Fired brick', 'Rammed earth', 'Wood', 'Clay'] },
     { key: 'courses', label: 'Wall: number of courses', type: 'number', showIf: (a) => a.type === 'Wall' }, { key: 'rows', label: 'Wall: number of rows', type: 'number', showIf: (a) => a.type === 'Wall' },
+    { key: 'dimensions', label: 'Dimensions (free text)', type: 'line' },
+    { key: 'floating', label: 'Floating', type: 'checkdate' }, { key: 'dismantled', label: 'Dismantled', type: 'checkdate' },
     { key: 'text', label: 'Description', type: 'text' } ],
-    derive: stratDerive((a) => (a.type === 'Wall' ? 'W' : 'F')), title: (a) => a.code + ' · ' + a.type + (a.uncertain ? ' (?)' : '') },
-  basket: { id: 'basket', version: 2, name: 'Basket', about: 'What was taken out of one locus or feature.', fields: [
-    { key: 'parent', label: 'Locus or feature', type: 'choice', options: (recs) => strat(recs).map((r) => r.answers.code + ' · ' + (r.answers.definition || r.answers.type)), must: true, kept: true },
+    derive: stratDerive((a) => (a.type === 'Wall' ? 'W' : 'F')), title: (a) => a.code + ' · ' + typeText(a) + (a.uncertain ? ' (?)' : '') },
+  basket: { id: 'basket', version: 3, name: 'Basket', about: 'What was taken out of one locus.', fields: [
+    { key: 'parent', label: 'Locus', type: 'choice', options: (recs) => recs.filter((r) => r.form === 'locus' && r.answers.code).map((r) => r.answers.code + ' · ' + typeText(r.answers)), must: true, kept: true },
     numField('Basket number'),
     { key: 'contents', label: 'Contents (several may be chosen)', type: 'multi', options: ['Pottery', 'Bones', 'Bone-Object', 'Metal', 'Figurine', 'Ground-Stone', 'Stone-Tool', 'Flint', 'Wood', 'Charcoal', 'Glass', 'C14', 'Soil sample', 'Flotation', 'Geology', 'Sample'], must: true },
     { key: 'upper', label: 'Upper level', type: 'number' }, { key: 'lower', label: 'Lower level', type: 'number' },
-    { key: 'kept_what', label: 'What was kept from the basket', type: 'text' }, { key: 'discarded', label: 'What was discarded from the basket', type: 'text' },
     { key: 'comments', label: 'Comments', type: 'text' } ],
-    derive: (a, recs) => { if (!a.parent) { a.code = null; return { number: 'choose the locus or feature first' }; } a.area = a.parent[3]; if (!a.number) a.number = nextNo(recs, ['basket'], a.area, 'basket'); a.code = 'B27' + a.area + a.number; return { number: a.code + provNote(a) + '    tag: ZBK / Area ' + a.area + ' / ' + a.parent.split(' ')[0] + ' / ' + a.code }; },
+    derive: (a, recs) => { if (!a.parent) { a.code = null; return { number: 'choose the locus first' }; } a.area = a.parent[3]; takeNo(a, recs, ['basket']); a.code = unitCode('B', a, 4); return { number: a.code + '    tag: ' + (siteOf(recs, a.area) || 'ZBK') + ' / Area ' + a.area + ' / ' + a.parent.split(' ')[0] + ' / ' + a.code }; },
     title: (a) => a.code + ' · ' + (a.contents || []).join(', ') + ' · ' + a.parent.split(' ')[0] },
   object: { id: 'object', version: 1, name: 'Object', about: 'A single find in a basket, for example a coin. Its number is the basket number, a dot, and a running number.', fields: [
     { key: 'basket', label: 'Basket', type: 'choice', options: (recs) => recs.filter((r) => r.form === 'basket' && r.answers.code).map((r) => r.answers.code + ' · ' + (r.answers.contents || []).join(', ')), must: true, kept: true },
@@ -83,8 +90,8 @@ const FORMS = {
     { key: 'depth', label: 'Depth (cm)', type: 'number' }, { key: 'text', label: 'Description', type: 'text' } ],
     title: (a, d) => (a.pit || d.geometry && d.geometry.type || 'Record') + ' · ' + (a.kind || '') },
   plan: { id: 'plan', version: 2, name: 'Daily top plan', fields: [], title: (a) => 'Daily top plan · Area ' + a.area + ' · ' + a.date } };
-FORMS.square = { id: 'square', version: 1, name: 'Square', about: 'A square of the excavation grid inside an area.', fields: [areaField,
-  { key: 'name', label: 'Name of the square (for example AI18)', type: 'line', must: true }, { key: 'size', label: 'Size (for example 4 x 4 m)', type: 'line' }, { key: 'text', label: 'Notes', type: 'text' } ],
+FORMS.square = { id: 'square', version: 2, name: 'Square', about: 'A square of the excavation grid inside an area.', fields: [areaField,
+  { key: 'name', label: 'ID of the square (for example AI18)', type: 'line', must: true }, { key: 'size', label: 'Size', type: 'chips', options: ['1 x 1 m', '2 x 2 m', '3 x 3 m', '4 x 4 m', '5 x 5 m'] }, { key: 'text', label: 'Notes', type: 'text' } ],
   derive: (a) => { a.code = a.area && a.name ? 'Sq ' + a.name : null; return {}; }, title: (a) => 'Square ' + a.name + ' · Area ' + a.area };
 const FORM = FORMS.context; const FORM_GROUPS = [['Technical (the frame of the excavation)', ['area', 'square']], ['Archaeological', ['locus', 'feature', 'basket', 'object']], ['Other', ['log']]];
 const formOf = (id) => FORMS[id] || FORM;
@@ -215,9 +222,43 @@ async function locSave(remove) {
     LOCS = LOCS.filter((x) => x.id !== row.id); LOCS.push(row); }
   await locKeep(); locEd = null; locShow(); say('Saved on this device. It goes to the team at the next Sync, or with the button above.');
 }
+// Israel Transverse Mercator (ITM, EPSG 2039), the Israeli grid: shown beside latitude and longitude at a place in
+// Israel (Ein Gedi), and read from orthophotos that come in it. Checked against PROJ.
+const ITM = { a: 6378137, f: 1 / 298.257222101, lat0: 31.7343936111111, lon0: 35.2045169444444, k0: 1.0000067, fe: 219529.584, fn: 626907.39 };
+const WGS = { a: 6378137, f: 1 / 298.257223563 };
+const tmM = (P, phi) => { const e2 = P.f * (2 - P.f); return P.a * ((1 - e2 / 4 - 3 * e2 * e2 / 64 - 5 * e2 ** 3 / 256) * phi - (3 * e2 / 8 + 3 * e2 * e2 / 32 + 45 * e2 ** 3 / 1024) * Math.sin(2 * phi) + (15 * e2 * e2 / 256 + 45 * e2 ** 3 / 1024) * Math.sin(4 * phi) - (35 * e2 ** 3 / 3072) * Math.sin(6 * phi)); };
+function tmFwd(lat, lon, P) {
+  const r = Math.PI / 180, phi = lat * r, e2 = P.f * (2 - P.f), ep2 = e2 / (1 - e2), sn = Math.sin(phi), c = Math.cos(phi), t = Math.tan(phi), N = P.a / Math.sqrt(1 - e2 * sn * sn), T = t * t, C = ep2 * c * c, A = (lon - P.lon0) * r * c;
+  return [P.fe + P.k0 * N * (A + (1 - T + C) * A ** 3 / 6 + (5 - 18 * T + T * T + 72 * C - 58 * ep2) * A ** 5 / 120),
+    P.fn + P.k0 * (tmM(P, phi) - tmM(P, P.lat0 * r) + N * t * (A * A / 2 + (5 - T + 9 * C + 4 * C * C) * A ** 4 / 24 + (61 - 58 * T + T * T + 600 * C - 330 * ep2) * A ** 6 / 720))];
+}
+function tmInv(E, Nn, P) {
+  const r = Math.PI / 180, e2 = P.f * (2 - P.f), ep2 = e2 / (1 - e2), x = E - P.fe, M = tmM(P, P.lat0 * r) + (Nn - P.fn) / P.k0;
+  const mu = M / (P.a * (1 - e2 / 4 - 3 * e2 * e2 / 64 - 5 * e2 ** 3 / 256)), e1 = (1 - Math.sqrt(1 - e2)) / (1 + Math.sqrt(1 - e2));
+  const p1 = mu + (3 * e1 / 2 - 27 * e1 ** 3 / 32) * Math.sin(2 * mu) + (21 * e1 * e1 / 16 - 55 * e1 ** 4 / 32) * Math.sin(4 * mu) + (151 * e1 ** 3 / 96) * Math.sin(6 * mu) + (1097 * e1 ** 4 / 512) * Math.sin(8 * mu);
+  const sn = Math.sin(p1), c = Math.cos(p1), t = Math.tan(p1), N1 = P.a / Math.sqrt(1 - e2 * sn * sn), T1 = t * t, C1 = ep2 * c * c, R1 = P.a * (1 - e2) / Math.pow(1 - e2 * sn * sn, 1.5), D = x / (N1 * P.k0);
+  return [(p1 - (N1 * t / R1) * (D * D / 2 - (5 + 3 * T1 + 10 * C1 - 4 * C1 * C1 - 9 * ep2) * D ** 4 / 24 + (61 + 90 * T1 + 298 * C1 + 45 * T1 * T1 - 252 * ep2 - 3 * C1 * C1) * D ** 6 / 720)) / r,
+    P.lon0 + (D - (1 + 2 * T1 + C1) * D ** 3 / 6 + (5 - 2 * C1 + 28 * T1 - 3 * C1 * C1 + 8 * ep2 + 24 * T1 * T1) * D ** 5 / 120) / c / r];
+}
+// The Israeli datum of 1993 against WGS84: the seven-parameter shift (position vector), dir 1 from Israel to WGS84, -1 back.
+function ilShift(lat, lon, dir) {
+  const r = Math.PI / 180, sec = r / 3600, from = dir > 0 ? ITM : WGS, to = dir > 0 ? WGS : ITM;
+  const e2 = from.f * (2 - from.f), sp = Math.sin(lat * r), cp = Math.cos(lat * r), N = from.a / Math.sqrt(1 - e2 * sp * sp);
+  const X = N * cp * Math.cos(lon * r), Y = N * cp * Math.sin(lon * r), Z = N * (1 - e2) * sp;
+  const tx = 23.772 * dir, ty = 17.49 * dir, tz = 17.859 * dir, rx = -0.3132 * sec * dir, ry = -1.85274 * sec * dir, rz = 1.67299 * sec * dir, k = 1 - 5.4262e-6 * dir; // EPSG, Israel 1993 to WGS 84 (2), good to half a meter
+  const x = tx + k * (X - rz * Y + ry * Z), y = ty + k * (rz * X + Y - rx * Z), z = tz + k * (-ry * X + rx * Y + Z);
+  const f2 = to.f * (2 - to.f), p = Math.hypot(x, y); let ph = Math.atan2(z, p * (1 - f2));
+  for (let i = 0; i < 6; i++) { const n = to.a / Math.sqrt(1 - f2 * Math.sin(ph) ** 2); ph = Math.atan2(z + f2 * n * Math.sin(ph), p); }
+  return [ph / r, Math.atan2(y, x) / r];
+}
+const toItm = (lat, lon) => { const g = ilShift(lat, lon, -1); return tmFwd(g[0], g[1], ITM); };
+const itmToLatLon = (E, N) => { const g = tmInv(E, N, ITM); return ilShift(g[0], g[1], 1); };
+const inIsrael = (p) => !!p && p.lat > 29.4 && p.lat < 33.4 && p.lon > 34.2 && p.lon < 35.95;
+const itmText = (p) => { const [e, n] = toItm(p.lat, p.lon); return 'ITM ' + e.toFixed(1) + ' E, ' + n.toFixed(1) + ' N'; };
+let gridItm = false; try { gridItm = localStorage.getItem('pda:grid') === 'itm'; } catch (e) { /* no storage */ }
 function autoFields() {
-  const t = times(); const p = S.pos; const pl = placeAt(p);
-  return { place: pl ? pl.text : null, place_ids: pl ? pl.ids : null, person: S.name, role: S.role || undefined, device_type: deviceType(), time_local: t.local, time_zone: t.zone, time_utc: t.iso, app: APP_VERSION,
+  const t = times(); const p = S.pos; const pl = placeAt(p); const itm = inIsrael(p) ? toItm(p.lat, p.lon) : null;
+  return { itm_e: itm ? Number(itm[0].toFixed(2)) : undefined, itm_n: itm ? Number(itm[1].toFixed(2)) : undefined, place: pl ? pl.text : null, place_ids: pl ? pl.ids : null, person: S.name, role: S.role || undefined, device_type: deviceType(), time_local: t.local, time_zone: t.zone, time_utc: t.iso, app: APP_VERSION,
     lat: p ? p.lat : null, lon: p ? p.lon : null, acc_m: p ? p.acc : null, alt_m: p ? p.alt : null, fix_age_s: p ? Math.round((Date.now() - p.at) / 1000) : null };
 }
 
@@ -246,7 +287,8 @@ function gpsShow() {
   else if (!S.pos) el.textContent = 'searching ' + mmss(Date.now() - gpsSince);
   else el.textContent = age > 60000 ? Math.floor(age / 60000) + ' min old' : '';
   const here = placeAt(S.pos); $('stPlace').textContent = here ? here.text : S.pos ? 'Place: not in the table of locations' : '';
-  $('stPos').textContent = S.pos ? S.pos.lat.toFixed(6) + ' ' + S.pos.lon.toFixed(6) : 'no position yet';
+  $('stPos').textContent = !S.pos ? 'no position yet' : inIsrael(S.pos) ? (gridItm ? itmText(S.pos) : S.pos.lat.toFixed(6) + ' ' + S.pos.lon.toFixed(6)) + '  ⇄' : S.pos.lat.toFixed(6) + ' ' + S.pos.lon.toFixed(6);
+  $('stPos').onclick = () => { if (!inIsrael(S.pos)) return; gridItm = !gridItm; try { localStorage.setItem('pda:grid', gridItm ? 'itm' : 'deg'); } catch (e) { /* kept for this visit */ } gpsShow(); };
   const t = times();
   $('stClock').textContent = t.local.slice(0, 16) + ' ' + t.label;
   $('stInet').textContent = 'Internet: ' + (navigator.onLine ? 'connected' : 'not connected'); // the device's own word; the app sends nothing to find out
@@ -286,7 +328,7 @@ const TOOLS = [
   ['My records', 'See, open and edit the records of this device, by kind', 'Everyone: their own records. Team leader: all records (not yet)', () => go('recs')],
   ['Associate records', 'Tie a record to several others, found with filters', 'Everyone who records', null],
   ['Create or change a form', 'The form builder: fields, lists, required fields; save as a spreadsheet, load from one', 'Admin, PI', () => openDesign()],
-  ['Numbers of this tablet', 'Blocks of locus, feature and basket numbers taken from the cloud for an area', 'Admin, Team leader, Area manager', () => go('sync')],
+  ['Feature types', 'The table of feature types offered in the Feature form: add, rename, remove; shared with the team at Sync', 'Admin, PI', () => openFtypes()],
   ['Reports', 'Daily, weekly, square and season reports, printable; the season\'s tables for the PI\'s Access database', 'Everyone (their device); Admin and PI: the whole team from the cloud', () => go('reports')],
   ['Team list (people and roles)', 'Add a person to the team, change a role or projects, remove a person; the list behind sign-in by email', 'Admin, PI', () => go('people')],
   ['People on this device', 'Add a person, change the person, remove a person', 'Admin, PI', () => go('sign')],
@@ -409,7 +451,7 @@ function show(name) {
   document.querySelectorAll('.scr').forEach((s) => s.classList.toggle('on', s.id === 's-' + name));
   document.querySelectorAll('nav div').forEach((n) => n.classList.toggle('on', n.dataset.go === name));
   $('back').style.visibility = name === 'home' || !S.user ? 'hidden' : 'visible'; document.querySelector('nav').style.display = S.user ? '' : 'none';
-  if (name === 'home') { refreshHome(); if (S.name) showMap(); } if (name === 'recs') showRecs(); if (name === 'sync') fullLine(); if (name === 'pick') buildPicker($('pickForms'), (id) => newRecord(null, id), true); if (name === 'fix') fixShow(); if (name === 'matrix') matrixShow(); if (name === 'loc') locShow(); if (name === 'tools') toolsShow(); if (name === 'weather') weatherShow(); if (name === 'people') pplShow(); if (name === 'reports') reportsShow(); if (curScr !== 'weather') wxLine(); if (name === 'sign') signShow(); if (name === 'design') designShow(); if (name === 'sync') numbersShow();
+  if (name === 'home') { refreshHome(); if (S.name) showMap(); } if (name === 'recs') showRecs(); if (name === 'sync') fullLine(); if (name === 'pick') buildPicker($('pickForms'), (id) => newRecord(null, id), true); if (name === 'fix') fixShow(); if (name === 'matrix') matrixShow(); if (name === 'loc') locShow(); if (name === 'tools') toolsShow(); if (name === 'weather') weatherShow(); if (name === 'people') pplShow(); if (name === 'reports') reportsShow(); if (curScr !== 'weather') wxLine(); if (name === 'sign') signShow(); if (name === 'design') designShow(); if (name === 'ftypes') ftShow();
   window.scrollTo(0, 0);
 }
 function go(name) {
@@ -520,12 +562,23 @@ function readingsField(w, ans, key, after) {
 
 // ---------- number blocks (trial 14): each tablet takes blocks of numbers for an area from the cloud, so that two
 // tablets offline in one area never give the same number. With no numbers left the number is provisional. ----------
-const blockLeft = (recs, area, kind) => { const forms = kind === 'unit' ? ['locus', 'feature'] : ['basket']; const used = new Set(recs.filter((r) => forms.includes(r.form) && r.answers.area === area).map((r) => r.answers.number));
-  return (((S.blocks || {})[area] || {})[kind] || []).reduce((n, [f, t]) => { for (let i = f; i <= t; i++) if (!used.has(i)) n++; return n; }, 0); };
-async function takeNumbers(area) {
-  const j = await api('numbers', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ device: S.device, person: S.name, area, units: 50, baskets: 250 }) });
-  const b = S.blocks || {}; b[area] = b[area] || { unit: [], basket: [] }; for (const k of ['unit', 'basket']) if (j.blocks[k]) b[area][k].push(j.blocks[k]); S.blocks = b; await put('kv', b, 'blocks'); return j.blocks;
+// The table of feature types (0.32): Admin and PI change it here; it is kept on the device and shared through the cloud.
+async function ftLoad() { const v = await get('kv', 'feature_types'); if (Array.isArray(v) && v.length) FEATURE_TYPES = v; }
+async function ftSync() {
+  const dirty = await get('kv', 'feature_types_dirty');
+  if (dirty && isFull() && S.user.token) { await api('lists_put', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ device: S.device, token: S.user.token, key: 'feature_types', list: FEATURE_TYPES }) }); await put('kv', false, 'feature_types_dirty'); }
+  else if (dirty) return; // a change made here that could not be sent stays until it can
+  const r = await api('lists'); if (Array.isArray(r.feature_types) && r.feature_types.length) { FEATURE_TYPES = r.feature_types; await put('kv', FEATURE_TYPES, 'feature_types'); }
 }
+async function ftKeep(list) { FEATURE_TYPES = list; await put('kv', list, 'feature_types'); await put('kv', true, 'feature_types_dirty'); ftShow(); $('ftMsg').textContent = 'Kept on this device.';
+  ftSync().then(() => { $('ftMsg').textContent = S.user.token ? 'Kept, and shared with the team.' : 'Kept on this device. Sign in with your email to share it with the team.'; ftShow(); }, (e) => { $('ftMsg').textContent = 'Kept on this device; it is shared at the next Sync (' + e.message + ').'; }); }
+function ftShow() {
+  const box = $('ftList'); box.innerHTML = '';
+  FEATURE_TYPES.forEach((t, i) => { const li = document.createElement('div'); li.className = 'li'; li.innerHTML = '<span><b>' + esc(t) + '</b></span>'; const sp = document.createElement('span');
+    const acts = [['rename', () => { const n = (prompt('New name for "' + t + '"', t) || '').trim(); if (n && n !== t) ftKeep(FEATURE_TYPES.map((x, j) => (j === i ? n : x))); }], ['remove', () => { if (FEATURE_TYPES.length > 1 && confirm('Remove "' + t + '" from the table? Features already recorded keep their type.')) ftKeep(FEATURE_TYPES.filter((x, j) => j !== i)); }]];
+    for (const [txt, fn] of acts) { const c = document.createElement('span'); c.className = 'chip'; c.textContent = txt; c.onclick = fn; sp.appendChild(c); } li.appendChild(sp); box.appendChild(li); });
+}
+const openFtypes = () => { if (!isFull()) return alert('The table of feature types is for the Admin and the PI. Touch your name at the top and sign in with your email.'); go('ftypes'); };
 async function numbersShow() {
   const recs = await parsedRecs(); const box = $('numList'); const areas = Object.keys(S.blocks || {}).sort(); box.innerHTML = areas.length ? '' : '<div class="sm warn">This tablet has taken no numbers yet. Touch the letter of your area below, with internet.</div>';
   for (const a of areas) box.insertAdjacentHTML('beforeend', '<div class="li"><span><b>Area ' + a + '</b><br><span class="sm">blocks: ' + ['unit', 'basket'].map((k) => (S.blocks[a][k] || []).map((r) => r[0] + ' to ' + r[1]).join(', ')).join(' · baskets ') + '</span></span><span>' + blockLeft(recs, a, 'unit') + ' locus and feature numbers left<br>' + blockLeft(recs, a, 'basket') + ' basket numbers left</span></div>');
@@ -577,6 +630,7 @@ async function newRecord(geom, formId, planRef) {
   const F = formOf(formId || 'context'); const kept = { ...((await get('kv', 'kept_shared')) || {}), ...((await get('kv', 'kept_' + F.id)) || {}) }; if (F.id === 'area') delete kept.area;
   S.draft = { id: uuid(), form: F.id, form_version: F.version, answers: {}, photos: [], geometry: geom || null, auto: autoFields(), planRef: planRef || null };
   for (const f of F.fields) if (f.kept && kept[f.key] != null) S.draft.answers[f.key] = kept[f.key];
+  for (const f of F.fields) if (f.def != null && S.draft.answers[f.key] == null) { const v = typeof f.def === 'function' ? f.def() : f.def; if (v != null) S.draft.answers[f.key] = v; }
   await openForm();
 }
 async function editRecord(id) {
@@ -588,14 +642,15 @@ function geomText(g) { return !g ? '' : '<br>Shape: ' + g.type + (g.area_m2 ? ',
 async function openForm() {
   const d = S.draft, F = formOf(d.form), a = d.auto, ans = d.answers; const recs = (await parsedRecs()).filter((r) => r.id !== d.id);
   const head = () => { $('recTitle').innerHTML = '<b>' + F.name + (ans.code && F.id !== 'area' ? ' · ' + ans.code : '') + '</b>' + (d.editing ? ' · editing' : '') + '<br><span class="sm">' + (F.about || '') + '</span>';
+    $('placeRow').style.display = ['area', 'square', 'locus', 'feature', 'basket', 'object'].includes(F.id) ? 'none' : ''; // the excavation's own records sit in their area, and the area in its site
     if (document.activeElement !== $('placeEdit')) $('placeEdit').value = a.place || '';
     $('placeEdit').oninput = () => { a.place = $('placeEdit').value.trim() || null; a.place_edited = true; saveDraft(); };
-    $('autoBox').innerHTML = '<b>Filled by the app:</b> ' + a.person + ' · ' + a.device_type + '<br>' + (a.lat == null ? 'no position yet' : a.lat.toFixed(5) + ', ' + a.lon.toFixed(5) + ' ±' + a.acc_m + ' m' + (a.alt_m == null ? '' : ' · ' + a.alt_m + ' m')) + '<br>' + recTime(a) + geomText(d.geometry); };
+    $('autoBox').innerHTML = '<b>Filled by the app:</b> ' + a.person + ' · ' + a.device_type + '<br>' + (a.lat == null ? 'no position yet' : a.lat.toFixed(5) + ', ' + a.lon.toFixed(5) + ' ±' + a.acc_m + ' m' + (a.alt_m == null ? '' : ' · ' + a.alt_m + ' m') + (a.itm_e ? '<br>ITM ' + a.itm_e.toFixed(1) + ' E, ' + a.itm_n.toFixed(1) + ' N' : '')) + '<br>' + recTime(a) + geomText(d.geometry); };
   const box = $('formBox'); box.innerHTML = ''; const wraps = [];
   const changed = () => {
     const shown = F.derive ? F.derive(ans, recs) || {} : {};
     for (const [f, w] of wraps) { w.style.display = !f.showIf || f.showIf(ans) ? '' : 'none'; if (f.type === 'auto') w.querySelector('.auto').textContent = shown[f.key] || ''; }
-    head(); saveDraft();
+    head(); saveDraft(); assocShow(recs);
   };
   const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
   for (const f of F.fields) {
@@ -620,6 +675,11 @@ async function openForm() {
       const e = el('input', { type: 'text', value: ans[f.key] || '' }); e.oninput = () => { ans[f.key] = e.value; saveDraft(); }; w.appendChild(e);
     } else if (f.type === 'check') {
       const e = el('input', { type: 'checkbox', checked: !!ans[f.key] }); e.style.cssText = 'width:26px;height:26px'; e.onchange = () => { ans[f.key] = e.checked; changed(); }; w.appendChild(e);
+    } else if (f.type === 'checkdate') { // a yes or no with its date (closed, floating, dismantled)
+      const row = el('div'); row.style.cssText = 'display:flex;align-items:center;gap:12px'; const e = el('input', { type: 'checkbox', checked: !!ans[f.key] }); e.style.cssText = 'width:26px;height:26px;flex:none';
+      const dt = el('input', { type: 'date', value: ans[f.key + '_date'] || '' }); dt.style.cssText = 'max-width:210px;margin:0'; dt.style.display = ans[f.key] ? '' : 'none';
+      e.onchange = () => { ans[f.key] = e.checked; if (e.checked && !ans[f.key + '_date']) ans[f.key + '_date'] = times().local.slice(0, 10); if (!e.checked) delete ans[f.key + '_date']; dt.value = ans[f.key + '_date'] || ''; dt.style.display = e.checked ? '' : 'none'; changed(); };
+      dt.oninput = () => { ans[f.key + '_date'] = dt.value; saveDraft(); }; row.append(e, dt); w.appendChild(row);
     } else if (f.type === 'auto') { w.appendChild(el('div', { className: 'auto big' }));
     } else if (f.type === 'levels') {
       if (!ans[f.key] || typeof ans[f.key] !== 'object') ans[f.key] = {}; const g = el('div', { className: 'lv' });
@@ -666,7 +726,7 @@ async function saveRecord() {
   const d = S.draft, F = formOf(d.form);
   for (const f of F.fields) { const v = d.answers[f.key]; if (f.must && (!f.showIf || f.showIf(d.answers)) && (v == null || v === '' || (Array.isArray(v) && !v.length))) { alert('Please fill: ' + f.label); return; } }
   const loops = matrixCheck(await parsedRecs(), d); if (loops.length && !confirm('These stratigraphic relations contradict each other:\n\n' + loops.map((c) => c.join('\n')).join('\n\n') + '\n\nSave anyway? (OK saves; Cancel lets you correct the relations.)')) return;
-  const p = { id: d.id, form: d.form, form_version: d.form_version, answers: d.answers, photos: d.photos, geometry: d.geometry, auto: d.auto, assoc: d.assoc && d.assoc.length ? d.assoc : undefined, planRef: d.planRef || undefined, edited_at: d.editing ? new Date().toISOString() : undefined };
+  const p = { id: d.id, form: d.form, form_version: d.form_version, answers: d.answers, photos: d.photos, geometry: d.geometry, auto: d.auto, assoc: d.assoc && d.assoc.length ? d.assoc : undefined, planRef: d.planRef || undefined, inferred: ((x) => (x.length ? x : undefined))(assocInferred(d, (await parsedRecs()).filter((r) => r.id !== d.id))), edited_at: d.editing ? new Date().toISOString() : undefined };
   await storeRecord(p, F.title(d.answers, d));
   if (!d.editing) { const kept = {}; for (const f of F.fields) if (f.kept) kept[f.key] = d.answers[f.key]; await put('kv', kept, 'kept_' + F.id); if (d.answers.area) await put('kv', { area: d.answers.area }, 'kept_shared'); }
   if (d.planRef) { const items = (await get('kv', d.planRef.key)) || []; const it = items.find((i) => i.id === d.planRef.item); if (it) { it.code = d.answers.code || F.name; it.rec = d.id; await put('kv', items, d.planRef.key); if (PL.key === d.planRef.key) PL.items = items; } }
@@ -704,10 +764,21 @@ function buildPicker(box, pick, withExtras) {
 }
 // ---------- "Associated with": any record can be tied to several others, found through filters ----------
 let assocF = { form: 'all', area: 'all' };
+// What a record is tied to by its own answers (0.32): a basket to its locus, area and site, a locus to its area and site.
+// Shown pale beside the associations set by hand, and written into the record as "inferred".
+function assocInferred(d, recs) {
+  const out = []; let a = d.answers; const byCode = (c) => recs.find((r) => r.answers.code === c);
+  if (d.form === 'object' && a.basket) { const c = a.basket.split(' ')[0], b = byCode(c); out.push(c); if (b) a = b.answers; }
+  if (a.parent) out.push(a.parent.split(' ')[0]);
+  const area = a.area || (a.parent ? a.parent[3] : null); if (!area || d.form === 'area' || !['square', 'locus', 'feature', 'basket', 'object', 'log'].includes(d.form)) return out;
+  out.push('Area ' + area); const site = siteOf(recs, area); if (site) out.push('Site ' + site); return out;
+}
 function assocShow(recs) {
   const d = S.draft, box = $('assocBox'); box.innerHTML = ''; if (!Array.isArray(d.assoc)) d.assoc = [];
   for (const a of d.assoc) { const c = document.createElement('span'); c.className = 'chip on'; c.textContent = a.title + '  ×'; c.onclick = () => { d.assoc = d.assoc.filter((x) => x.id !== a.id); saveDraft(); assocShow(recs); }; box.appendChild(c); }
   for (const o of recs) if ((o.assoc || []).some((x) => x.id === d.id)) box.insertAdjacentHTML('beforeend', '<span class="chip">' + recTitle(o) + ' (set on that record)</span>');
+  const inf = assocInferred(d, recs); for (const t of inf) box.insertAdjacentHTML('beforeend', '<span class="chip inf">' + esc(t) + '</span>');
+  if (inf.length) box.insertAdjacentHTML('beforeend', '<div class="sm">Pale: known from the record itself (inferred), not set by hand.</div>');
   if (!box.innerHTML) box.innerHTML = '<span class="sm">Not associated with anything yet.</span>';
 }
 const recTitle = (r) => r.answers.code || formOf(r.form).title(r.answers, r);
@@ -732,7 +803,10 @@ async function fixPrep(file) {
   return { blob: await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.85)), type: 'image/jpeg', name: file.name };
 }
 async function fixShow() {
-  if (!$('fixEmail').value) $('fixEmail').value = (await get('kv', 'fix_email')) || '';
+  // The address for the answer belongs to the person, not to the device (0.32): until 0.31 it was kept per device, so a
+  // request by the next person on a shared tablet was confirmed to the person before. A person signed in by email gets
+  // that email; a tester gets the address typed last under the same name.
+  const fe = $('fixEmail'); if (fe.dataset.who !== S.name || !fe.value) { fe.value = (S.user && S.user.email) || (await get('kv', 'fix_email:' + S.name)) || ''; fe.dataset.who = S.name; }
   const list = (await get('kv', 'fix_requests')) || []; const box = $('fixList'); box.innerHTML = list.length ? '' : '<div class="sm">No requests yet.</div>';
   for (const r of [...list].reverse()) box.insertAdjacentHTML('beforeend', '<div class="li"><span>' + (r.type === 'question' ? '<b>Question:</b> ' : '') + r.text.replace(/</g, '&lt;') + '<br><span class="sm">' + times(new Date(r.at)).local.slice(0, 16) + ' · ' + r.app + ((r.files || r.attachments || []).length ? ' · ' + (r.files || r.attachments).length + ' attached' : '') + '</span></span><span class="' + (r.sent ? 'ok' : 'warn') + '">' + (r.sent ? 'sent' : 'waiting to be sent') + '</span></div>');
 }
@@ -741,7 +815,7 @@ async function fixSend() {
   if (text && email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return alert('The email address does not look right. Correct it, or leave it empty.');
   if (fixType === 'question' && text && !email) return alert('A question is answered by email: type your email address.');
   if (text) { const files = []; for (const f of [...$('fixFiles').files].slice(0, 3)) { try { files.push(await fixPrep(f)); } catch (e) { /* not a picture */ } }
-    await put('kv', email, 'fix_email'); list.push({ id: uuid(), type: fixType, text, email, email_ok: $('fixMailOk').checked, at: new Date().toISOString(), app: APP_VERSION, person: S.name, role: S.role, device_type: deviceType(), screen: screen.width + 'x' + screen.height, files, sent: false }); $('fixText').value = ''; $('fixFiles').value = ''; $('fixFilesT').textContent = ''; await put('kv', list, 'fix_requests'); }
+    await put('kv', email, 'fix_email:' + S.name); list.push({ id: uuid(), type: fixType, text, email, email_ok: $('fixMailOk').checked, at: new Date().toISOString(), app: APP_VERSION, person: S.name, role: S.role, device_type: deviceType(), screen: screen.width + 'x' + screen.height, files, sent: false }); $('fixText').value = ''; $('fixFiles').value = ''; $('fixFilesT').textContent = ''; await put('kv', list, 'fix_requests'); }
   let n = 0; for (const r of list.filter((x) => !x.sent)) { try {
     r.attachments = r.attachments || []; for (let i = r.attachments.length; i < (r.files || []).length; i++) { const f = r.files[i]; const sha = await sha256(f.blob); const a = await api('attach', { method: 'POST', headers: { 'content-type': f.type }, body: f.blob }, { device: S.device, req: r.id, n: i, sha, type: f.type }); r.attachments.push({ key: a.key, name: f.name, bytes: a.bytes }); }
     const { files, sent, ...rep } = r; await api('report', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ device: S.device, report: { kind: 'fix_request', ...rep } }) }); r.sent = true; delete r.files; n++; } catch (e) { break; } }
@@ -776,8 +850,8 @@ function skInit() { const c = $('sk'); const xy = (e) => { const r = c.getBoundi
 
 // ---------- drawing on the map (trial 12): the daily top plan is the drawing layer of an area and a day, kept in
 // real coordinates, over any background: the offline layers, an imported orthophoto, a white sheet, a metric grid ----------
-const PL = { items: [], tool: 'move', color: '#3a3a3a', area: 'A', key: '', show: { ortho: true, mm: false, outline: true, fills: true, shapes: true, labels: true, levels: true, records: true },
-  cur: null, poly: null, drag: null, penSeen: false, recs: [], forDraft: false, note: '', orthos: [], active: false };
+const PL = { items: [], tool: 'move', color: '#c0392b', area: 'A', key: '', show: { ortho: true, mm: false, outline: true, fills: true, shapes: true, labels: true, levels: true, records: true },
+  cur: null, poly: null, drag: null, penAt: 0, recs: [], forDraft: false, note: '', orthos: [], active: false };
 const PL_COL = { L: '#c0392b', F: '#1e7a3c', W: '#1e7a3c', B: '#1f4fa8', A: '#7a3c9a', S: '#7a3c9a' };
 const PL_LAYERS = [['ortho', 'Orthophoto'], ['mm', 'Metric grid'], ['outline', 'Drawing'], ['fills', 'Fills'], ['shapes', 'Shapes'], ['labels', 'Labels'], ['levels', 'Levels'], ['records', 'Record points']];
 const layerOf = (it) => (it.t === 's' ? (it.fill ? 'fills' : 'outline') : it.t === 'p' ? 'shapes' : it.t === 'l' ? 'labels' : 'levels');
@@ -798,15 +872,15 @@ function plHeaderText() {
     'New today: ' + (us.map((r) => r.answers.code).join(', ') || 'none') + (PL.note ? '   · ' + PL.note : '')];
 }
 function plRender() {
-  if (!map) return; drawLayer.clearLayers(); const txt = (ll, html) => L.marker(ll, { interactive: false, icon: L.divIcon({ className: 'ml', html, iconSize: null }) }).addTo(drawLayer);
+  if (!map) return; drawLayer.clearLayers(); const txt = (ll, html) => L.marker(ll, { interactive: false, pane: 'pdraw', icon: L.divIcon({ className: 'ml', html, iconSize: null }) }).addTo(drawLayer);
   for (const it of PL.items) { if (!PL.show[layerOf(it)]) continue;
-    if (it.t === 's') L.polyline(it.pts, { color: it.color, weight: it.fill ? 14 : 2.5, opacity: it.fill ? 0.5 : 1, interactive: false }).addTo(drawLayer);
-    else if (it.t === 'p') { const col = PL_COL[(it.code || '')[0]] || '#56677a'; L.polygon(it.pts, { color: col, weight: 2, fillOpacity: 0.13, interactive: false }).addTo(drawLayer);
+    if (it.t === 's') L.polyline(it.pts, { color: it.color, weight: it.fill ? 14 : 2.5, opacity: it.fill ? 0.5 : 1, interactive: false, pane: 'pdraw' }).addTo(drawLayer);
+    else if (it.t === 'p') { const col = PL_COL[(it.code || '')[0]] || '#56677a'; L.polygon(it.pts, { color: col, weight: 2, fillOpacity: 0.13, interactive: false, pane: 'pdraw' }).addTo(drawLayer);
       txt(centroid(it.pts), '<b style="color:' + col + '">' + (it.code || '?') + '</b><br><span style="color:' + col + '">' + geoMeasure(it.pts, true).area_m2.toFixed(1) + ' m²</span>');
-      if (PL.tool === 'edit') for (const p of it.pts) L.circleMarker(p, { radius: 6, color: col, fillColor: '#fff', fillOpacity: 1, weight: 2, interactive: false }).addTo(drawLayer); }
+      if (PL.tool === 'edit') for (const p of it.pts) L.circleMarker(p, { radius: 6, color: col, fillColor: '#fff', fillOpacity: 1, weight: 2, interactive: false, pane: 'pdraw' }).addTo(drawLayer); }
     else if (it.t === 'l') txt(it.at, '<b style="color:' + (PL_COL[it.text[0]] || '#1c2733') + '">' + it.text + '</b>');
     else txt(it.at, '<b style="color:#000">▪ ' + it.text + '</b>'); }
-  if (PL.poly) { L.polyline(PL.poly.pts, { color: '#b5532a', weight: 2, dashArray: '6 5', interactive: false }).addTo(drawLayer); for (const p of PL.poly.pts) L.circleMarker(p, { radius: 5, color: '#b5532a', fillOpacity: 1, interactive: false }).addTo(drawLayer); }
+  if (PL.poly) { L.polyline(PL.poly.pts, { color: '#b5532a', weight: 2, dashArray: '6 5', interactive: false, pane: 'pdraw' }).addTo(drawLayer); for (const p of PL.poly.pts) L.circleMarker(p, { radius: 5, color: '#b5532a', fillOpacity: 1, interactive: false, pane: 'pdraw' }).addTo(drawLayer); }
   if (PL.show.records) recLayer.addTo(map); else map.removeLayer(recLayer);
   if (PL.show.mm) mmLayer.addTo(map); else map.removeLayer(mmLayer);
   for (const o of PL.orthos) { if (PL.show.ortho) o.overlay.addTo(map); else map.removeLayer(o.overlay); o.overlay.setOpacity($('orthoOp').value / 100); }
@@ -840,11 +914,25 @@ async function plClosePoly() {
   if (PL.forDraft && S.draft) { S.draft.geometry = geom; S.draft.planRef = ref; it.code = S.draft.answers.code || formOf(S.draft.form).name; await plStore(); await saveDraft(); PL.forDraft = false; PL.tool = 'move'; return openForm(); }
   askWhat(geom, ref);
 }
+const penNow = () => Date.now() - PL.penAt < 60000;
+const plDrag = () => { if (map) map.dragging[PL.tool === 'move' || penNow() ? 'enable' : 'disable'](); }; // under a drawing tool the map itself is held still
+// The order of the map's layers (0.32): the orthophoto lies at the bottom, the metric grid, the drawing and the record
+// points above it; a touch on a name brings that layer to the top, and the order is kept on the device.
+const PL_ORDER_STD = ['ortho', 'mm', 'draw', 'recs'], PL_ORDER_NAMES = { ortho: 'Orthophoto', mm: 'Metric grid', draw: 'Drawing', recs: 'Record points' };
+let plOrder = PL_ORDER_STD.slice(); try { const v = JSON.parse(localStorage.getItem('pda:order') || 'null'); if (Array.isArray(v) && v.length === 4 && PL_ORDER_STD.every((k) => v.includes(k))) plOrder = v; } catch (e) { /* the standard order */ }
+function plOrderApply() {
+  if (map) plOrder.forEach((k, i) => { map.getPane('p' + k).style.zIndex = 250 + i * 35; });
+  const box = $('plOrder'); box.innerHTML = '<span class="sm">Layers, bottom first (touch one to bring it to the top): </span>';
+  plOrder.forEach((k) => { const c = document.createElement('span'); c.className = 'chip'; c.style.padding = '4px 9px'; c.dataset.ord = k; c.textContent = PL_ORDER_NAMES[k];
+    c.onclick = () => { plOrder = [...plOrder.filter((x) => x !== k), k]; try { localStorage.setItem('pda:order', JSON.stringify(plOrder)); } catch (e) { /* kept for this visit */ } plOrderApply(); }; box.appendChild(c); });
+}
 function plInit() {
-  const wrap = $('mapWrap'); const takes = (e) => PL.tool !== 'move' && !(PL.penSeen && e.pointerType === 'touch') && !e.target.closest('.leaflet-control');
-  // The drawing tools take the pen or finger before the map does; with the Move tool, or a finger once a pen was seen, the map moves.
+  const wrap = $('mapWrap'); const takes = (e) => PL.tool !== 'move' && !(penNow() && e.pointerType === 'touch') && !e.target.closest('.leaflet-control');
+  // The drawing tools take the pen or finger before the map does; with the Move tool the map moves. A finger moves the map
+  // under a drawing tool only while a pen is in use (a pen stroke in the last minute): until 0.31 one pen touch, or a
+  // tablet that reports one, left the finger moving the map for good, so nothing could be drawn (tester, 2026-12-21).
   wrap.addEventListener('mousedown', (e) => { if (PL.tool !== 'move' && !e.target.closest('.leaflet-control')) e.stopPropagation(); }, true);
-  wrap.addEventListener('pointerdown', (e) => { if (e.pointerType === 'pen') PL.penSeen = true; if (!map || !takes(e)) return; e.stopPropagation(); PL.active = true;
+  wrap.addEventListener('pointerdown', (e) => { if (e.pointerType === 'pen') { PL.penAt = Date.now(); plDrag(); } if (!map || !takes(e)) return; e.stopPropagation(); PL.active = true;
     const ll = map.mouseEventToLatLng(e), w = [ll.lat, ll.lng], pt = map.mouseEventToContainerPoint(e);
     if (PL.tool === 'pen' || PL.tool === 'fill') { PL.cur = { t: 's', color: PL.color, fill: PL.tool === 'fill', pts: [w] }; PL.items.push(PL.cur); }
     else if (PL.tool === 'line') { PL.cur = { t: 's', color: PL.color, straight: true, pts: [w, w] }; PL.items.push(PL.cur); }
@@ -867,6 +955,7 @@ function plInit() {
   $('plUndo').onclick = () => { if (PL.poly) { PL.poly.pts.pop(); if (!PL.poly.pts.length) PL.poly = null; } else PL.items.pop(); plRender(); plStore(); };
   $('plSave').onclick = () => plRecord(false); $('plSnip').onclick = () => plRecord(true);
   const lb = $('plLayers'); for (const [k, name] of PL_LAYERS) { const s = document.createElement('span'); s.className = 'chip'; s.dataset.layer = k; s.textContent = name; s.onclick = () => { PL.show[k] = !PL.show[k]; plTools(); plRender(); }; lb.appendChild(s); }
+  plOrderApply();
 }
 // UTM (WGS84, northern hemisphere) to latitude and longitude, for orthophotos that come with a world file in meters.
 function utmToLatLon(E, N, zone) {
@@ -904,6 +993,7 @@ async function tiffImport(file) {
   if (keys.GeographicTypeGeoKey && !keys.ProjectedCSTypeGeoKey || (Math.abs(bb[0]) <= 180 && Math.abs(bb[3]) <= 90)) { conv = (x, y) => [y, x]; crs = 'degrees' + (epsg ? ' (EPSG ' + epsg + ')' : ''); }
   else if (epsg >= 32601 && epsg <= 32660) { conv = (x, y) => utmToLatLon(x, y, epsg - 32600); crs = 'UTM zone ' + (epsg - 32600) + ' north'; }
   else if (epsg === 3857 || epsg === 900913) { conv = mercToLatLon; crs = 'web mercator'; }
+  else if (epsg === 2039 || (!(epsg >= 32601 && epsg <= 32760) && bb[1] > 300000 && bb[3] < 900000 && bb[0] > 90000 && bb[2] < 320000)) { conv = itmToLatLon; crs = 'ITM, the Israeli grid'; }
   else if (epsg >= 32701 && epsg <= 32760) throw new Error('a southern UTM zone is not supported');
   else { const zone = Number(prompt('The GeoTIFF is in meters but does not name a known system' + (epsg ? ' (EPSG ' + epsg + ')' : '') + '. If it is UTM north, which zone? (ZBK on the Kherlen: 49)', '49')); if (!zone) throw new Error('the coordinate system is not known'); conv = (x, y) => utmToLatLon(x, y, zone); crs = 'UTM zone ' + zone + ' north (typed)'; }
   const k = Math.min(1, 4096 / Math.max(W, H)), tw = Math.max(1, Math.round(W * k)), th = Math.max(1, Math.round(H * k)), spp = im.getSamplesPerPixel(), bits = im.getBitsPerSample();
@@ -924,6 +1014,7 @@ async function orthoImport(files) {
   if (wf) { const v = (await wf.text()).trim().split(/\s+/).map(Number); if (v.length < 6 || v.some(isNaN)) return alert('The world file could not be read.');
     const [A, D, B, E, C, F] = v; const at = (col, row) => [A * col + B * row + C - (A + B) / 2, D * col + E * row + F - (D + E) / 2]; let conv;
     if (Math.abs(C) <= 180 && Math.abs(F) <= 90) conv = (p) => [p[1], p[0]];
+    else if (F > 300000 && F < 900000 && C > 90000 && C < 320000) conv = (p) => itmToLatLon(p[0], p[1]); // the Israeli grid (ITM): its numbers cannot be UTM north of 9 degrees
     else { const zone = Number(prompt('The world file is in meters (UTM). Which UTM zone? (ZBK on the Kherlen: 49)', '49')) || 49; conv = (p) => utmToLatLon(p[0], p[1], zone); }
     tl = conv(at(0, 0)); tr = conv(at(W, 0)); bl = conv(at(0, H)); }
   else { const wm = Number(prompt('No world file was chosen with the picture, so it is laid at the middle of the map.\nHow many meters wide is the ground it shows?', '50')) || 50; const c = map.getCenter(), hm = wm * H / W, dLat = hm / 2 / 111200, dLon = wm / 2 / (111320 * Math.cos(c.lat * Math.PI / 180)); tl = [c.lat + dLat, c.lng - dLon]; tr = [c.lat + dLat, c.lng + dLon]; bl = [c.lat - dLat, c.lng - dLon]; }
@@ -971,7 +1062,7 @@ async function orthoPublish(o) {
 async function orthoList() { const box = $('orthoList'); box.innerHTML = PL.orthos.length ? '' : '<div class="sm">No orthophoto on this device yet. With internet, press "Look in the team folder"; or import a GeoTIFF above the map.</div>';
   for (const o of PL.orthos) { const li = document.createElement('div'); li.className = 'li'; li.innerHTML = '<span><b>' + o.name + '</b><br><span class="sm">placed ' + o.placed + ' · ' + mb(o.blob.size) + '</span></span>'; const a = document.createElement('span');
     for (const [t, fn] of [['Show', () => { PL.show.ortho = true; plTools(); plRender(); map.fitBounds(o.bounds); }], ...(o.cloud ? [] : [['Publish to the team', () => orthoPublish(o)]]), ['Remove', async () => { if (!confirm('Remove "' + o.name + '" from this device?')) return; map.removeLayer(o.overlay); PL.orthos = PL.orthos.filter((x) => x !== o); await put('kv', ((await get('kv', 'orthos')) || []).filter((x) => x.id !== o.id), 'orthos'); orthoList(); }]]) { const c = document.createElement('span'); c.className = 'chip'; c.textContent = t; c.onclick = fn; a.appendChild(c); } li.appendChild(a); box.appendChild(li); } }
-async function orthoShow(o) { o.bmp = await createImageBitmap(o.blob); o.overlay = L.imageOverlay(URL.createObjectURL(o.blob), o.bounds, { pane: 'ortho', interactive: false }); PL.orthos.push(o); orthoList(); }
+async function orthoShow(o) { o.bmp = await createImageBitmap(o.blob); o.overlay = L.imageOverlay(URL.createObjectURL(o.blob), o.bounds, { pane: 'portho', interactive: false }); PL.orthos.push(o); orthoList(); }
 // A picture of the present map view with the drawing over it (the tiles of the test layers are left out).
 async function plPicture() {
   const sz = map.getSize(), k = 2, c = document.createElement('canvas'); c.width = sz.x * k; c.height = (sz.y + 60) * k; const g = c.getContext('2d'); g.setTransform(k, 0, 0, k, 0, 0); g.fillStyle = '#fff'; g.fillRect(0, 0, sz.x, sz.y + 60); g.translate(0, 60);
@@ -999,7 +1090,7 @@ function plTools() {
   document.querySelectorAll('[data-ptool]').forEach((b) => { b.style.background = b.dataset.ptool === PL.tool ? '#cfe0ec' : '#fff'; });
   document.querySelectorAll('[data-pcol]').forEach((b) => { b.style.outline = b.dataset.pcol === PL.color ? '3px solid #27455c' : 'none'; });
   document.querySelectorAll('[data-layer]').forEach((s) => s.classList.toggle('on', !!PL.show[s.dataset.layer]));
-  $('plClose').style.display = PL.tool === 'poly' ? '' : 'none'; $('map').style.cursor = PL.tool === 'move' ? '' : 'crosshair';
+  plDrag(); $('plClose').style.display = PL.tool === 'poly' ? '' : 'none'; $('map').style.cursor = PL.tool === 'move' ? '' : 'crosshair';
 }
 
 // ---------- GIS file (trial 17): every shape drawn on the map or walked is kept in real coordinates (latitude and
@@ -1018,7 +1109,7 @@ async function gisDownload() { const fc = await gisCollect(); if (!fc.features.l
 // a relation that already follows from others is left out of the drawing. ----------
 const MX_LATER = ['is above', 'cuts', 'fills', 'abuts', 'seals'], MX_EARLIER = ['is below', 'is cut by', 'is filled by', 'is abutted by', 'is sealed by'], MX_LEVEL = ['is contemporary with', 'bonds with'];
 function matrixBuild(recs, area) {
-  const info = new Map(); for (const r of strat(recs, area)) info.set(r.answers.code, { code: r.answers.code, id: r.id, what: r.answers.definition || r.answers.type || '', phase: r.answers.phase || '', q: !!r.answers.uncertain });
+  const info = new Map(); for (const r of strat(recs, area)) info.set(r.answers.code, { code: r.answers.code, id: r.id, what: typeText(r.answers), phase: r.answers.phase || '', q: !!r.answers.uncertain });
   const rels = []; for (const r of strat(recs, area)) for (const x of r.answers.relations || []) { if (!info.has(x.to)) info.set(x.to, { code: x.to, ghost: true, what: 'not on this tablet', phase: '' }); rels.push({ a: r.answers.code, rel: x.rel, b: x.to }); }
   const par = new Map([...info.keys()].map((k) => [k, k])); const find = (k) => { while (par.get(k) !== k) k = par.get(k); return k; };
   for (const x of rels) if (x.rel === 'is the same as') par.set(find(x.a), find(x.b));
@@ -1095,24 +1186,24 @@ async function showMap() {
     for (const id of ['baseSel', 'overSel']) $(id).innerHTML = Object.keys(LAYER_NAMES).map((k) => '<option value="' + k + '">' + LAYER_NAMES[k] + '</option>').join('');
     $('baseSel').value = 'a'; $('overSel').value = 'b'; $('baseSel').onchange = $('overSel').onchange = applyLayers; $('op').oninput = applyLayers;
     meMarker = L.circleMarker(S.pos ? [S.pos.lat, S.pos.lon] : [47.9, 106.9], { radius: 8, color: '#fff', weight: 2, fillColor: '#1e63d6', fillOpacity: 1 }).addTo(map);
-    recLayer = L.layerGroup().addTo(map); drawLayer = L.layerGroup().addTo(map); map.createPane('ortho').style.zIndex = 250; applyLayers();
+    recLayer = L.layerGroup().addTo(map); drawLayer = L.layerGroup().addTo(map); for (const k of PL_ORDER_STD) map.createPane('p' + k); plOrderApply(); plDrag(); applyLayers();
     // A metric grid in place of millimetric paper: lines every 10 m, 1 m or 10 cm by the zoom, heavier at every tenth.
     const lat0 = map.getCenter().lat; const MM = L.GridLayer.extend({ createTile(coords) { const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'); const b = this._tileCoordsToBounds(coords);
       const step = coords.z >= 23 ? 0.1 : coords.z >= 20 ? 1 : 10, dLat = step / 110540, dLon = step / (111320 * Math.cos(lat0 * Math.PI / 180));
       for (let i = Math.ceil(b.getWest() / dLon); i * dLon <= b.getEast(); i++) { const x = (i * dLon - b.getWest()) / (b.getEast() - b.getWest()) * 256; g.strokeStyle = i % 10 ? '#eebfae' : '#d07a5c'; g.lineWidth = i % 10 ? 0.6 : 1.2; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, 256); g.stroke(); }
       for (let i = Math.ceil(b.getSouth() / dLat); i * dLat <= b.getNorth(); i++) { const y = (b.getNorth() - i * dLat) / (b.getNorth() - b.getSouth()) * 256; g.strokeStyle = i % 10 ? '#eebfae' : '#d07a5c'; g.lineWidth = i % 10 ? 0.6 : 1.2; g.beginPath(); g.moveTo(0, y); g.lineTo(256, y); g.stroke(); }
-      return c; } }); mmLayer = new MM({ minZoom: 17, maxZoom: 24, zIndex: 300 });
+      return c; } }); mmLayer = new MM({ minZoom: 17, maxZoom: 24, pane: 'pmm' });
     for (const o of (await get('kv', 'orthos')) || []) await orthoShow(o);
     await plLoad();
   }
   setTimeout(() => map.invalidateSize(), 50);
   recLayer.clearLayers(); PL.recs = await parsedRecs(); plRender();
   for (const r of await all('records')) { const p = JSON.parse(r.payload); const g = p.geometry;
-    if (g && g.type === 'point') L.circleMarker(g.points[0], { radius: 6, color: '#b5532a', fillOpacity: 0.9 }).addTo(recLayer);
-    else if (g && g.type === 'line') L.polyline(g.points, { color: '#2b6ea3', weight: 4 }).addTo(recLayer);
+    if (g && g.type === 'point') L.circleMarker(g.points[0], { pane: 'precs', radius: 6, color: '#b5532a', fillOpacity: 0.9 }).addTo(recLayer);
+    else if (g && g.type === 'line') L.polyline(g.points, { pane: 'precs', color: '#2b6ea3', weight: 4 }).addTo(recLayer);
     else if (g && g.type === 'polygon') { /* drawn on the map: it is part of the drawing layer */ }
-    else if (g && g.type === 'area') L.polygon(g.points, { color: '#8a6d10', fillColor: '#d9b44a', fillOpacity: 0.4 }).addTo(recLayer);
-    else if (p.auto.lat != null) L.circleMarker([p.auto.lat, p.auto.lon], { radius: 4, color: '#56677a' }).addTo(recLayer); }
+    else if (g && g.type === 'area') L.polygon(g.points, { pane: 'precs', color: '#8a6d10', fillColor: '#d9b44a', fillOpacity: 0.4 }).addTo(recLayer);
+    else if (p.auto.lat != null) L.circleMarker([p.auto.lat, p.auto.lon], { pane: 'precs', radius: 4, color: '#56677a' }).addTo(recLayer); }
 }
 function applyLayers() {
   const b = $('baseSel').value, o = $('overSel').value, op = $('op').value / 100; $('opV').textContent = $('op').value;
@@ -1180,7 +1271,7 @@ async function sync() {
     let wxLost = 0; if (wx) { wxLost = wx.recs.filter((r) => cr.get(r.id) !== r.sha).length + wx.photos.filter((p) => cp.get(p.id) !== p.sha).length; }
     try { await wxLimitsSync(); } catch (e) { /* the limits are taken at the next sync */ }
     const secs = Math.round((Date.now() - t0) / 1000);
-    try { const pr = await parsedRecs(); for (const a of Object.keys(S.blocks || {})) if (blockLeft(pr, a, 'unit') < 15 || blockLeft(pr, a, 'basket') < 75) await takeNumbers(a); } catch (e) { /* numbers can be taken at the next sync */ }
+    try { await ftSync(); } catch (e) { /* the table of feature types is taken at the next sync */ }
     try { await locSync(); } catch (e) { /* the table of locations is taken at the next sync */ }
     try { if (map) await orthoLook(true); } catch (e) { /* the folder can be looked into at the next sync */ }
     const res = { at: new Date().toISOString(), records: recs.length, photos: phos.length, sent_records: todoR.length, sent_photos: todoP.length, sent_bytes: sentBytes, seconds: secs, missing_records: lostR, missing_photos: lostP };
@@ -1190,7 +1281,7 @@ async function sync() {
     if (wx && (wx.recs.length || wx.photos.length)) msg.innerHTML += '<br>Weather: ' + wx.recs.length + ' records (season days and sky observations) and ' + wx.photos.length + ' sky photos on this device; ' + (wxLost ? '<span class="warn">' + wxLost + ' not confirmed, press Sync now again.</span>' : 'all in the cloud (sent now: ' + wx.sentR + ' records, ' + wx.sentP + ' photos).');
     if (wxErr) msg.innerHTML += '<br><span class="warn">Weather records stopped: ' + wxErr + '.</span> Press Sync now again.';
   } catch (e) { msg.innerHTML = '<span class="warn">Stopped: ' + e.message + '.</span> Nothing is lost on the device. Press Sync now to continue where it stopped.'; }
-  finally { btn.disabled = false; $('syncFull').disabled = false; setBusy(false); if (lock) lock.release().catch(() => {}); refreshHome(); fullLine(); numbersShow(); }
+  finally { btn.disabled = false; $('syncFull').disabled = false; setBusy(false); if (lock) lock.release().catch(() => {}); refreshHome(); fullLine(); }
 }
 // Full-size photos go up only by their own button, when the user judges the signal good (owner, 2026-12-15).
 async function fullLine() {
@@ -1313,16 +1404,16 @@ async function wipe() {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   $('updApp').onclick = updateApp; $('updMsg').textContent = 'This device has version ' + APP_VERSION + '.';
   S.device = await get('kv', 'device'); if (!S.device) { S.device = uuid(); await put('kv', S.device, 'device'); }
-  S.blocks = (await get('kv', 'blocks')) || {};
+  await ftLoad();
   S.user = fitUser(await get('kv', 'user') || null); S.name = S.user ? S.user.name : ''; S.role = S.user ? S.user.role : '';
   if (S.user && S.user.was) { await put('kv', S.user, 'user'); setTimeout(() => alert('The role ' + S.user.was + ' now comes from the team list. You are signed in as Team member. To get your role back, touch your name at the top and sign in with your email.'), 800); }
   if (!(await get('kv', 'battery_start'))) try { const b = await navigator.getBattery(); await put('kv', { level: Math.round(b.level * 100), at: new Date().toISOString() }, 'battery_start'); } catch (e) { /* not offered */ }
   plInit(); plTools();
-  const ready = () => { $('who').textContent = S.name + ' · ' + S.role; $('home2').style.display = 'block'; if (gpsWatch === null) startGps(); go('home'); };
+  const ready = () => { $('who').textContent = S.name + ' · ' + S.role + ' ▾'; $('home2').style.display = 'block'; if (gpsWatch === null) startGps(); go('home'); };
   // Sign-in (trial 13): a person, a role and, if wanted, a PIN, kept on this device. The roles prepare the permissions
   // of the real system; in the trial nothing is refused, the Tools list only shows who each tool is meant for.
   const signIn = async (u) => { if (u.pin && prompt('PIN of ' + u.name) !== u.pin) return alert('The PIN is not right.'); u = fitUser(u); S.user = u; S.name = u.name; S.role = u.role; await put('kv', u, 'user'); await put('kv', u.name, 'name'); ready(); };
-  signShow = async () => { const users = (await get('kv', 'users')) || []; const box = $('signUsers'); box.innerHTML = users.length ? '<h4>People on this device</h4>' : '';
+  signShow = async () => { const users = (await get('kv', 'users')) || []; const box = $('signUsers'); $('signNow').style.display = S.user ? '' : 'none'; $('signNow').innerHTML = S.user ? 'Signed in now: <b>' + esc(S.name) + ' · ' + esc(S.role) + '</b><br>To change the user, touch another person below, or sign in with another email, or as a tester.' : ''; box.innerHTML = users.length ? '<h4>' + (S.user ? 'Change user: people on this device' : 'People on this device') + '</h4>' : '';
     for (const u of users) { const b = document.createElement('button'); b.textContent = u.name + ' · ' + fitUser(u).role + (u.listed ? ' · team list' : '') + (u.area ? ' · Area ' + u.area : '') + (u.pin ? ' · PIN' : ''); b.onclick = () => signIn(u); box.appendChild(b); if (isFull() && u.name !== S.name) { const x = document.createElement('span'); x.className = 'chip'; x.textContent = 'remove ' + u.name; x.onclick = async () => { if (confirm('Remove ' + u.name + ' from this device? Records stay.')) { await put('kv', users.filter((y) => y.name !== u.name), 'users'); signShow(); } }; box.appendChild(x); } }
     const legacy = await get('kv', 'name'); if (legacy && !$('name').value) $('name').value = legacy;
     for (const [id, opts, key] of [['signRoles', DEV ? ROLES : ROLES.filter((r) => !LIST_ROLES.includes(r)), 'role'], ['signAreas', ['-', ...AREAS], 'area']]) { const c0 = $(id); c0.innerHTML = ''; for (const o of opts) { const c = document.createElement('span'); c.className = 'chip'; c.textContent = o; c.onclick = () => { signSel[key] = o; c0.querySelectorAll('.chip').forEach((x) => x.classList.toggle('on', x === c)); }; c0.appendChild(c); } } };
@@ -1338,6 +1429,8 @@ async function wipe() {
   $('saveName').onclick = async () => { const n = $('name').value.trim(); if (!n || !signSel.role) return alert('Give your name and choose your role.'); const u = { name: n, role: signSel.role, area: signSel.area && signSel.area !== '-' ? signSel.area : '', pin: $('pin').value.trim() };
     const users = ((await get('kv', 'users')) || []).filter((x) => x.name !== n); users.push(u); await put('kv', users, 'users'); $('name').value = $('pin').value = ''; signSel = {}; await signIn({ ...u, pin: '' }); S.user = u; await put('kv', u, 'user'); };
   $('who').onclick = () => go('sign');
+  $('ftAdd').onclick = () => { const n = $('ftNew').value.trim(); if (!n) return; if (FEATURE_TYPES.some((x) => x.toLowerCase() === n.toLowerCase())) { $('ftMsg').textContent = 'That type is in the table already.'; return; } $('ftNew').value = ''; ftKeep([...FEATURE_TYPES, n]); };
+  $('ftStd').onclick = () => { if (confirm('Put the standard table back (' + FEATURE_STD.join(', ') + ')?')) ftKeep(FEATURE_STD.slice()); };
   if (S.user) ready(); else show('sign');
   document.querySelectorAll('[data-go]').forEach((b) => { b.onclick = () => { if (S.user) go(b.dataset.go); }; });
   await loadCustomForms(); await locLoad(); history.replaceState({ s: 'home' }, '');

@@ -629,9 +629,20 @@
     if (!APP) return; store.set('th_dirty', true); const m = $('#th-msg');
     try { const f = window.parent.pdaWxLimitsSaved; if (f) { if (m) m.textContent = 'Sending to the team…'; f().then((r) => { const n = $('#th-msg'); if (n) n.textContent = 'Saved, ' + r + '.'; }); } } catch (e) { /* the app sends it at the next Sync */ }
   }
+  // Links to the sites professionals use (tester, 2026-12-21). They open in the browser at this place and need internet;
+  // nothing of theirs is kept on the device.
+  function renderLinks() {
+    const la = place.lat.toFixed(3), lo = place.lon.toFixed(3), il = place.lat > 29.4 && place.lat < 33.4 && place.lon > 34.2 && place.lon < 35.95;
+    const list = [['Windy', `https://www.windy.com/${la}/${lo}?${la},${lo},9`, 'wind, gusts, rain and clouds on a moving map; several forecast models'],
+      ['Meteoblue', `https://www.meteoblue.com/en/weather/week/${Math.abs(place.lat).toFixed(3)}${place.lat >= 0 ? 'N' : 'S'}${Math.abs(place.lon).toFixed(3)}${place.lon >= 0 ? 'E' : 'W'}`, 'meteograms and a comparison of models'],
+      ['Ventusky', `https://www.ventusky.com/?p=${la};${lo};8`, 'weather maps, hour by hour'],
+      ['Yr', `https://www.yr.no/en/forecast/daily-table/${la},${lo}`, 'the Norwegian Meteorological Institute, hour by hour']];
+    if (il) list.push(['Israel Meteorological Service', 'https://ims.gov.il/en', 'the official forecasts and warnings']);
+    $('#links').innerHTML = '<p class="small">For ' + esc(place.name) + '. These open in the browser and need internet.</p><ul>' + list.map(([n, u, w]) => `<li><a href="${u}" target="_blank" rel="noopener">${n}</a> <span class="small">${w}</span></li>`).join('') + '</ul>';
+  }
   function render() {
     CURRENT = store.get('fc:' + place.key, null);
-    renderHeader(CURRENT); renderSky(); regional(); renderClimate(); renderHistory(); renderObs();
+    renderHeader(CURRENT); renderSky(); renderLinks(); regional(); renderClimate(); renderHistory(); renderObs();
     const thSec = $('#thresholds').closest('section'); if (thSec) thSec.style.display = APP && !isAdmin() ? 'none' : ''; // the limits: Admin and PI only inside PDA
     const need = ['#now', '#work', '#today', '#week'];
     if (!CURRENT) { need.forEach((s) => { $(s).innerHTML = '<p class="small">Fetch a forecast to see this.</p>'; }); return; }
