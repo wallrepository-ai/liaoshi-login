@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title data-tpl="Field survey album: {short}">Field survey album: AID</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; }
+  body { font-family: system-ui, sans-serif; color: #222; background: #f5f2ea; }
+  header { padding: 12px 16px 10px; background: #fff; border-bottom: 1px solid #ddd; position: sticky; top: 0; z-index: 1000; }
+  h1 { font-size: 19px; margin: 0 0 4px; }
+  .sub { font-size: 13px; color: #555; margin: 0; line-height: 1.45; }
+  .tags { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 5px; }
+  .tag { font-size: 12px; background: #eef4f4; border: 1px solid #b9d3d3; color: #0b4f4f; border-radius: 10px; padding: 1px 8px; }
+  .tag.period { background: #f6eefa; border-color: #d6bfe0; color: #4d1f5e; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-top: 8px; font-size: 13px; }
+  .bar select, .bar input { font: inherit; padding: 3px 6px; border: 1px solid #bbb; border-radius: 4px; background: #fff; }
+  .bar input { min-width: 160px; }
+  .tabs button { font: inherit; padding: 4px 12px; border: 1px solid #7a2e8e; background: #fff; color: #7a2e8e; border-radius: 14px; cursor: pointer; }
+  .tabs button.on { background: #7a2e8e; color: #fff; }
+  #count { color: #555; }
+  main { padding: 10px 16px 30px; }
+  h2 { font-size: 15px; margin: 18px 0 6px; color: #3d1249; }
+  h3 { font-size: 13px; margin: 10px 0 6px; color: #555; font-weight: 600; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .card { background: #fff; border: 1px solid #ddd; border-radius: 6px; overflow: hidden; cursor: pointer; display: flex; flex-direction: column; }
+  .card:hover { border-color: #7a2e8e; }
+  .card img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: #ddd; display: block; }
+  .card .t { padding: 5px 7px 7px; font-size: 11.5px; color: #444; line-height: 1.35; }
+  .card .t b { color: #222; font-weight: 600; }
+  .auto { color: #6b6b6b; font-style: italic; }
+  #map { height: calc(100vh - 190px); min-height: 380px; border: 1px solid #ccc; border-radius: 6px; }
+  #lb { position: fixed; inset: 0; background: rgba(15, 12, 10, .93); z-index: 3000; display: none; flex-direction: column; color: #eee; }
+  #lb.on { display: flex; }
+  #lb .img { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; position: relative; }
+  #lb img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  #lb .nav { position: absolute; top: 50%; transform: translateY(-50%); font-size: 34px; background: rgba(0,0,0,.35); color: #fff; border: 0; width: 52px; height: 72px; cursor: pointer; border-radius: 6px; }
+  #lb .prev { left: 8px; } #lb .next { right: 8px; }
+  #lb .close { position: absolute; top: 8px; right: 10px; font-size: 26px; background: none; border: 0; color: #fff; cursor: pointer; }
+  #lb .cap { padding: 10px 16px 14px; font-size: 14px; line-height: 1.45; background: rgba(0,0,0,.4); }
+  #lb .cap .m { font-size: 12.5px; color: #bbb; }
+  #lb a { color: #e5c5ee; }
+  .fronts { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
+  .front { background: #fff; border: 1px solid #ddd; border-radius: 8px; overflow: hidden; color: inherit; text-decoration: none; display: flex; flex-direction: column; }
+  .front img, .front .ph { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; background: #e4dfd4; display: block; }
+  .front .ph { display: flex; align-items: center; justify-content: center; color: #888; font-size: 13px; }
+  .front .t { padding: 8px 10px 10px; font-size: 13px; }
+  .front .t b { font-size: 15px; display: block; margin-bottom: 3px; }
+  a.front:hover { border-color: #7a2e8e; }
+  .planned { opacity: .75; }
+  #msg { padding: 28px 18px; font-size: 16px; }
+  footer { font-size: 12px; color: #666; padding: 0 16px 24px; line-height: 1.5; }
+  .leaflet-tooltip.u { background: #fff; border: 1px solid #0b6e6e; color: #0b4f4f; font-size: 11px; padding: 0 4px; }
+</style>
+</head>
+<body>
+<header id="head" hidden>
+  <h1 id="title"></h1>
+  <p class="sub" id="sub"></p>
+  <div class="tags" id="tags"></div>
+  <div class="bar" id="bar" hidden>
+    <span class="tabs"><button id="tPhotos" class="on">Photos</button> <button id="tMap">Map</button></span>
+    <select id="fSite"><option value="">All parts of the site</option></select>
+    <select id="fUnit"><option value="">All units</option></select>
+    <select id="fDay"><option value="">All days</option></select>
+    <input id="fText" type="search" placeholder="Search captions (gate, rim, tile...)">
+    <span id="count"></span>
+  </div>
+</header>
+<div id="msg" hidden></div>
+<main id="main" hidden>
+  <div id="photos"></div>
+  <div id="mapwrap" hidden><div id="map"></div></div>
+</main>
+<footer id="foot" hidden></footer>
+<div id="lb" role="dialog" aria-modal="true">
+  <div class="img"><img id="lbImg" alt=""><button class="nav prev" id="lbPrev" aria-label="Previous">&#8249;</button><button class="nav next" id="lbNext" aria-label="Next">&#8250;</button><button class="close" id="lbClose" aria-label="Close">&#10005;</button></div>
+  <div class="cap"><div id="lbText"></div><div class="m" id="lbMeta"></div></div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+(function () {
+  var API = 'https://mzjfnyjparfdeiohlxoa.supabase.co/functions/v1/album-view';
+  var AUTO = /^Described automatically by [^:]+: /;
+  var $ = function (id) { return document.getElementById(id); };
+  var el = function (tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  function fail(t) { $('msg').textContent = t; $('msg').hidden = false; }
+  var q = new URLSearchParams(location.search);
+  var code = q.get('a') || '';
+  if (!/^(\*|[A-Za-z0-9_-]{1,40}(\/[A-Za-z0-9_-]{1,40})?)$/.test(code)) { fail('This link names no album. Ask your chatbot for the album again.'); return; }
+  fetch(API + '?a=' + encodeURIComponent(code) + '&t=' + encodeURIComponent(q.get('t') || '')).then(function (r) { return r.json(); }).then(function (d) {
+    if (d.error) { fail(d.error); return; }
+    var until = d.expires ? new Date(d.expires * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+    if (d.front) return front(d, until);
+    album(d, until);
+  }).catch(function () { fail('The album could not be loaded. Try again in a minute.'); });
+
+  function front(d, until) {
+    document.title = document.title.replace('Field survey album', 'Field survey albums');
+    $('title').textContent = d.title; $('head').hidden = false;
+    $('sub').textContent = 'Every album of the project\'s field surveys. Open one to see all its photos, with a map of where each was taken.' + (until ? ' This page works until ' + until + '.' : '');
+    var box = el('div', 'fronts');
+    (d.albums || []).forEach(function (a) {
+      var c = el(a.page ? 'a' : 'div', 'front' + (a.page ? '' : ' planned'));
+      if (a.page) c.href = a.page;
+      if (a.cover_url) { var i = el('img'); i.loading = 'lazy'; i.alt = a.title; i.src = a.cover_url; c.appendChild(i); }
+      else c.appendChild(el('div', 'ph', a.page ? 'No cover yet' : 'Photos to come'));
+      var t = el('div', 't'); t.appendChild(el('b', null, a.title));
+      t.appendChild(document.createTextNode(a.page ? a.photos + ' photos' : (a.description || 'Planned')));
+      var tags = el('div', 'tags');
+      (a.subjects || []).forEach(function (s) { if (s.facet !== 'campaign') tags.appendChild(el('span', 'tag' + (s.facet === 'period' ? ' period' : ''), s.subject)); });
+      t.appendChild(tags); c.appendChild(t); box.appendChild(c);
+    });
+    $('photos').appendChild(box); $('main').hidden = false;
+  }
+
+  function album(d, until) {
+    var P = d.photos || [], site = d.site || {}, camp = d.campaign || {};
+    $('title').textContent = 'Album of ' + d.title + ' (' + P.length + ' photos)';
+    $('sub').textContent = (camp.title ? camp.title + '. ' : '') + (camp.team_credit ? 'Survey team: ' + camp.team_credit + '. ' : '') +
+      'Click a photo to see it large; use the arrow keys to move through the album.' + (until ? ' This page works until ' + until + '.' : '');
+    (d.subjects || []).forEach(function (s) { if (s.facet !== 'campaign') $('tags').appendChild(el('span', 'tag' + (s.facet === 'period' ? ' period' : ''), s.subject)); });
+    $('head').hidden = false; $('bar').hidden = false; $('main').hidden = false; $('foot').hidden = false;
+    $('foot').textContent = 'Cite as: ' + (d.cite || '') + '. Photo links on this page are renewed each time it opens. Lines marked "Described automatically" (and "(automatic)" under a thumbnail) were written by the project\'s software from the picture, not by the survey team.';
+
+    var names = {}; (d.sub_sites || []).forEach(function (s) { names[s.site_code] = s.name + (s.kind && s.kind !== 'city' ? ' (' + s.kind + ')' : ''); });
+    var fill = function (sel, vals, label) { vals.forEach(function (v) { var o = el('option', null, label ? label(v) : v); o.value = v; sel.appendChild(o); }); };
+    var uniq = function (f) { var s = {}; P.forEach(function (p) { var v = f(p); if (v) s[v] = 1; }); return Object.keys(s).sort(); };
+    fill($('fSite'), uniq(function (p) { return p.site_code; }), function (v) { return names[v] || v; });
+    fill($('fUnit'), uniq(function (p) { return p.unit; }));
+    fill($('fDay'), uniq(function (p) { return (p.taken || '').slice(0, 10); }));
+
+    var shown = P, cur = -1, map = null, dots = null;
+    function apply() {
+      var s = $('fSite').value, u = $('fUnit').value, dd = $('fDay').value, tx = $('fText').value.trim().toLowerCase();
+      shown = P.filter(function (p) {
+        return (!s || p.site_code === s) && (!u || p.unit === u) && (!dd || (p.taken || '').slice(0, 10) === dd) &&
+          (!tx || ((p.text || '') + ' ' + (p.find_type || '') + ' ' + (p.unit || '')).toLowerCase().indexOf(tx) >= 0);
+      });
+      $('count').textContent = shown.length + ' of ' + P.length + ' photos';
+      grid(); if (map) drawDots();
+    }
+    function grid() {
+      var box = $('photos'); box.textContent = '';
+      var lastSite = null, lastGroup = null, g = null;
+      shown.forEach(function (p, i) {
+        if (p.site_code !== lastSite) { box.appendChild(el('h2', null, names[p.site_code] || p.site_code)); lastSite = p.site_code; lastGroup = null; }
+        var grp = p.scope === 'site_general' ? 'General views' : p.unit ? 'Collection unit ' + p.unit : 'Other photos';
+        if (grp !== lastGroup) { box.appendChild(el('h3', null, grp)); g = el('div', 'grid'); box.appendChild(g); lastGroup = grp; }
+        var c = el('div', 'card'); c.tabIndex = 0;
+        var im = el('img'); im.loading = 'lazy'; im.alt = p.text || 'photo'; im.src = p.thumb_url || ''; c.appendChild(im);
+        var t = el('div', 't'); t.appendChild(el('b', null, (p.taken || '').slice(0, 16)));
+        if (p.text) { t.appendChild(el('br')); var auto = AUTO.test(p.text);
+          t.appendChild(el('span', auto ? 'auto' : null, auto ? p.text.replace(AUTO, '') + ' (automatic)' : p.text)); }
+        c.appendChild(t);
+        c.onclick = function () { open(i); }; c.onkeydown = function (e) { if (e.key === 'Enter') open(i); };
+        g.appendChild(c);
+      });
+      if (!shown.length) box.appendChild(el('p', null, 'No photo matches these filters.'));
+    }
+    function open(i) {
+      cur = i; var p = shown[i]; if (!p) return;
+      $('lbImg').src = p.url || p.thumb_url || ''; $('lbImg').alt = p.text || '';
+      $('lbText').textContent = p.text || '(no caption)';
+      $('lbMeta').textContent = [p.ref, names[p.site_code] || p.site_code, p.unit ? 'unit ' + p.unit : (p.scope === 'site_general' ? 'general view' : ''),
+        p.taken ? p.taken + ' (Mongolia time)' : '', p.photographer ? 'photo ' + p.photographer : '', p.lat ? Number(p.lat).toFixed(5) + ', ' + Number(p.lng).toFixed(5) : '',
+        (i + 1) + ' of ' + shown.length].filter(Boolean).join(' · ');
+      $('lb').classList.add('on');
+    }
+    function step(k) { if (cur < 0) return; open((cur + k + shown.length) % shown.length); }
+    $('lbPrev').onclick = function () { step(-1); }; $('lbNext').onclick = function () { step(1); };
+    $('lbClose').onclick = function () { $('lb').classList.remove('on'); cur = -1; };
+    document.addEventListener('keydown', function (e) {
+      if (!$('lb').classList.contains('on')) return;
+      if (e.key === 'ArrowLeft') step(-1); else if (e.key === 'ArrowRight') step(1); else if (e.key === 'Escape') $('lbClose').onclick();
+    });
+
+    function drawDots() {
+      if (dots) dots.remove(); dots = L.layerGroup().addTo(map);
+      shown.forEach(function (p, i) {
+        if (p.lat == null || p.lng == null) return;
+        L.circleMarker([p.lat, p.lng], { radius: 5, color: '#fff', weight: 1.5, fillColor: p.scope === 'site_general' ? '#c62828' : '#7a2e8e', fillOpacity: .9 })
+          .bindTooltip((p.taken || '').slice(0, 16) + (p.text ? ': ' + p.text.replace(AUTO, '').slice(0, 60) : ''))
+          .on('click', function () { open(i); }).addTo(dots);
+      });
+    }
+    function showMap() {
+      $('tMap').classList.add('on'); $('tPhotos').classList.remove('on'); $('photos').hidden = true; $('mapwrap').hidden = false;
+      if (map) { map.invalidateSize(); return; }
+      map = L.map('map', { maxZoom: 19 });
+      var sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        { maxZoom: 19, attribution: 'Imagery &copy; Esri, Maxar, Earthstar Geographics' }).addTo(map);
+      var osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' });
+      var units = L.layerGroup().addTo(map), feats = L.layerGroup().addTo(map), b = L.latLngBounds([]);
+      (d.units || []).forEach(function (u) {
+        if (u.polygon) { var g = L.geoJSON(u.polygon, { style: { color: '#0bb3b3', weight: 1.5, fillOpacity: .08 } })
+          .bindTooltip('Unit ' + u.unit + (u.pottery != null ? ': ' + u.pottery + ' sherds' : ''), { className: 'u' })
+          .on('click', function () { $('fUnit').value = u.unit; apply(); }).addTo(units); b.extend(g.getBounds()); }
+      });
+      (d.features || []).forEach(function (f) {
+        if (f.geometry) { var g = L.geoJSON(f.geometry, { style: { color: '#f2b705', weight: 2.5, fillOpacity: 0 } })
+          .bindTooltip((f.name || f.kind || '') + '').addTo(feats); b.extend(g.getBounds()); }
+      });
+      // open on the units and lines (the site itself); photos far from them (a camp, a drive) stay reachable by zooming out
+      if (!b.isValid()) P.forEach(function (p) { if (p.lat != null) b.extend([p.lat, p.lng]); });
+      if (b.isValid()) map.fitBounds(b.pad(0.05)); else map.setView([site.latitude || 47.5, site.longitude || 104], 14);
+      L.control.layers({ 'Satellite': sat, 'Street map': osm }, { 'Collection units': units, 'Walls, canals, drone areas': feats }).addTo(map);
+      drawDots();
+    }
+    function showPhotos() { $('tPhotos').classList.add('on'); $('tMap').classList.remove('on'); $('photos').hidden = false; $('mapwrap').hidden = true; }
+    $('tMap').onclick = showMap; $('tPhotos').onclick = showPhotos;
+    ['fSite', 'fUnit', 'fDay'].forEach(function (k) { $(k).onchange = apply; });
+    $('fText').oninput = apply;
+    apply();
+  }
+})();
+</script>
+</body>
+</html>
