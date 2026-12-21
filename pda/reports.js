@@ -18,6 +18,7 @@ const repMin = (o) => { const v = repLv(o); return v.length ? Math.min(...v).toF
 const repMax = (o) => { const v = repLv(o); return v.length ? Math.max(...v).toFixed(2) : ''; };
 const repUnits = (rs, area) => rs.filter((r) => (r.form === 'locus' || r.form === 'feature') && r.answers.code && (!area || r.answers.area === area));
 const repUnitOf = (b) => (b.answers.parent || '').split(' ')[0];
+const repSiteName = (rs) => [...new Set(rs.filter((r) => r.form === 'area' && r.answers.site).map((r) => r.answers.site))].join(', ') || 'ZBK'; // the site of the records (0.33)
 const REP_WEATHER = false; // no weather in the reports for now (owner, 2026-12-21); the code stays for when it returns
 const repDef = (u) => typeText(u.answers) + (u.answers.uncertain ? ' (?)' : '');
 const repSquares = (u) => [...new Set([...repArr(u.answers.squares), ...String(u.answers.square || '').split(/[,;]\s*/), ...repArr(u.assoc).map((x) => (/^Square (\S+)/.exec((x && x.title) || '') || [])[1])].filter(Boolean))]; // since 0.32 a unit is tied to its squares by association
@@ -73,7 +74,7 @@ const repAreas = (rs) => [...new Set(rs.filter((r) => r.answers && r.answers.are
 // ---------- the four reports ----------
 function repDaily(rs, day, area) {
   const on = rs.filter((r) => repDay(r) === day && (!area || r.answers.area === area));
-  let h = repHead('Daily report · ' + day + (area ? ' · Area ' + area : ''), 'ZBK excavation: what was recorded on this day.');
+  let h = repHead('Daily report · ' + day + (area ? ' · Area ' + area : ''), repSiteName(rs) + ' excavation: what was recorded on this day.');
   if (REP_WEATHER) h += '<h3>Weather</h3>' + repWeatherTable(repWeather(rs, day, day));
   for (const a of area ? [area] : repAreas(on)) {
     const x = on.filter((r) => r.answers.area === a), us = repUnits(x), bs = x.filter((r) => r.form === 'basket'), os = x.filter((r) => r.form === 'object'), logs = x.filter((r) => r.form === 'log');
@@ -91,7 +92,7 @@ function repDaily(rs, day, area) {
 function repWeekly(rs, end, area) {
   const e = new Date(end + 'T12:00:00Z'), from = new Date(e - 6 * 864e5).toISOString().slice(0, 10), days = Array.from({ length: 7 }, (_, i) => new Date(e - (6 - i) * 864e5).toISOString().slice(0, 10));
   const on = rs.filter((r) => repDay(r) >= from && repDay(r) <= end && (!area || r.answers.area === area));
-  let h = repHead('Weekly report · ' + from + ' to ' + end + (area ? ' · Area ' + area : ''), 'ZBK excavation: the week in numbers, per area and per day.');
+  let h = repHead('Weekly report · ' + from + ' to ' + end + (area ? ' · Area ' + area : ''), repSiteName(rs) + ' excavation: the week in numbers, per area and per day.');
   const kinds = [['Units', (r) => r.form === 'locus' || r.form === 'feature'], ['Baskets', (r) => r.form === 'basket'], ['Objects', (r) => r.form === 'object'], ['Photos', null], ['Logs', (r) => r.form === 'log']];
   for (const a of area ? [area] : repAreas(on)) {
     const x = on.filter((r) => r.answers.area === a);
@@ -109,7 +110,7 @@ function repWeekly(rs, end, area) {
 function repSquare(rs, sq) {
   const us = repUnits(rs).filter((u) => repSquares(u).some((s) => s.toLowerCase() === sq.toLowerCase()));
   const sqRec = rs.find((r) => r.form === 'square' && (r.answers.name || '').toLowerCase() === sq.toLowerCase());
-  let h = repHead('Square report · ' + sq, 'ZBK excavation: every unit recorded in this square, its baskets and objects, top to bottom.');
+  let h = repHead('Square report · ' + sq, repSiteName(rs) + ' excavation: every unit recorded in this square, its baskets and objects, top to bottom.');
   if (sqRec) h += '<p>Area ' + repEsc(sqRec.answers.area) + (sqRec.answers.size ? ' · ' + repEsc(sqRec.answers.size) : '') + (sqRec.answers.text ? ' · ' + repEsc(sqRec.answers.text) : '') + '</p>';
   us.sort((a, b) => (Number(repMax(b.answers.upper)) || -1e9) - (Number(repMax(a.answers.upper)) || -1e9));
   h += '<h3>Units, highest first</h3>' + repTable(UNIT_HEAD, repUnitRows(us, rs));
@@ -124,7 +125,7 @@ function repSquare(rs, sq) {
 }
 function repSeason(rs) {
   const all = rs.filter((r) => r.answers && repDay(r)), dates = all.map(repDay).sort(), from = dates[0] || '', to = dates[dates.length - 1] || '';
-  let h = repHead('Season report · ZBK ' + (from ? from.slice(0, 4) : '') + (from ? ' · ' + from + ' to ' + to : ''), 'The final report of the season: per area, the units with their stratigraphy (the Harris matrix), the baskets, the objects; the team; the weather.');
+  let h = repHead('Season report · ' + repSiteName(rs) + ' ' + (from ? from.slice(0, 4) : '') + (from ? ' · ' + from + ' to ' + to : ''), 'The final report of the season: per area, the units with their stratigraphy (the Harris matrix), the baskets, the objects; the team; the weather.');
   const us = repUnits(rs), bs = rs.filter((r) => r.form === 'basket'), os = rs.filter((r) => r.form === 'object');
   h += '<h2>Summary</h2>' + repTable(['Areas', 'Units', 'Baskets', 'Objects', 'Photos and sketches', 'Days with records', 'People'], [[repAreas(rs).join(', '), us.length, bs.length, os.length, all.reduce((n, r) => n + (r.photos || []).length, 0), new Set(dates).size, new Set(all.map((r) => r.auto.person).filter(Boolean)).size]]);
   h += '<h3>The team</h3>' + repTable(['Person', 'Records', 'First day', 'Last day'], [...new Set(all.map((r) => r.auto.person).filter(Boolean))].map((p) => { const x = all.filter((r) => r.auto.person === p).map(repDay).sort(); return [p, x.length, x[0], x[x.length - 1]]; }));

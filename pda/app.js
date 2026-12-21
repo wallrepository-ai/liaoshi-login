@@ -5,7 +5,7 @@
 // Owner's rule (2026-12-15): the app never tests whether there is a network. It touches the network only when the
 // user presses Sync now or sends the report.
 'use strict';
-const APP_VERSION = '0.32'; // versions are 0.N until the app is stable, then 1.0 (owner, 2026-12-18); before 0.25 they were called trial-N
+const APP_VERSION = '0.33'; // versions are 0.N until the app is stable, then 1.0 (owner, 2026-12-18); before 0.25 they were called trial-N
 const CFG = window.PDA_CONFIG || { code: 'PDA', name: 'PhotoDocoApp', project: 'ZBK' }; // name, mailbox and project: pda-config.js
 const API = 'https://mzjfnyjparfdeiohlxoa.supabase.co/functions/v1/pda-sync';
 const $ = (id) => document.getElementById(id);
@@ -20,7 +20,15 @@ const mb = (n) => (n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : n >= 
 const AREAS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
 const LOCUS_DEFS = ['Top soil', 'Accumulation', 'Accumulation below top soil', 'Accumulation above floor', 'Debris', 'Stone collapse', 'Brick collapse', 'Fill', 'Pit fill', 'Post hole fill', 'Canal fill', 'Floor make-up', 'Ash layer', 'Sterile / geological layer', 'Cleaning'];
 const FEATURE_STD = ['Wall', 'Floor', 'Installation', 'Hearth', 'Kiln', 'Pit']; let FEATURE_TYPES = FEATURE_STD.slice(); // the table of feature types (0.32): changed by Admin and PI in Tools, shared at Sync
-const SITES_DEFAULT = ['ZBK', 'Ein Gedi']; const sitesList = () => [...new Set([...LOCS.filter((l) => !l.withdrawn && l.level === 1).map((l) => l.name), ...SITES_DEFAULT])];
+// The sites of the project (0.33). A site holds areas; the app knows where it lies (to choose it by the device's
+// position, to show its files first and to take its standard orthophotos), the grid its surveyors use, and how far its
+// sea level (the geoid, EGM96) lies above the ellipsoid that satellite heights are counted from: +18.9 m at Ein Gedi,
+// -29.8 m at ZBK. More sites, in Mongolia or elsewhere, are added to the cloud's table (pda.config 'sites', read at
+// Sync) and reach every device with no new version of the app.
+const SITES_STD = [{ name: 'ZBK', lat: 47.233, lon: 110.37, km: 40, grid: 'UTM zone 49 north', geoid_m: -29.8 }, { name: 'Ein Gedi', lat: 31.461, lon: 35.389, km: 20, grid: 'ITM', geoid_m: 18.9 }];
+let SITES = SITES_STD.slice(); const sitesOk = (v) => Array.isArray(v) && v.length && v.every((x) => x && typeof x.name === 'string' && Number.isFinite(x.lat) && Number.isFinite(x.lon));
+const siteAt = (p) => (p ? SITES.map((x) => [locM(x.lat, x.lon, p.lat, p.lon) / 1000, x]).filter(([d, x]) => d <= (x.km || 30)).sort((a, b) => a[0] - b[0]).map((x) => x[1])[0] || null : null);
+const sitesList = () => [...new Set([...SITES.map((x) => x.name), ...LOCS.filter((l) => !l.withdrawn && l.level === 1).map((l) => l.name)])];
 const REL_PAIRS = [['is above', 'is below'], ['cuts', 'is cut by'], ['fills', 'is filled by'], ['abuts', 'is abutted by'], ['seals', 'is sealed by'], ['is the same as', 'is the same as'], ['is contemporary with', 'is contemporary with'], ['bonds with', 'bonds with']];
 const RELS = [...new Set(REL_PAIRS.flat())]; const REL_INV = {}; for (const [a, b] of REL_PAIRS) { REL_INV[a] = b; REL_INV[b] = a; }
 const LEVEL_POS = ['NW', 'N', 'NE', 'W', 'Center', 'E', 'SW', 'S', 'SE'];
@@ -48,7 +56,7 @@ const stratDerive = (letter) => (a, recs) => { if (a.area) takeNo(a, recs, ['loc
 const belongs = { key: 'belongs', label: 'Belongs to (area, locus, feature, basket)', type: 'choice', options: (recs) => recs.filter((r) => r.answers.code).map((r) => r.answers.code + ' · ' + (typeText(r.answers) || r.form)) };
 const FORMS = {
   area: { id: 'area', version: 2, name: 'Area', about: 'An excavation area of a site. It has a letter only. Opened once, by the area manager.', fields: [
-    { key: 'site', label: 'Site', type: 'chips', options: () => sitesList(), must: true, kept: true, def: () => { const pl = placeAt(S.pos); return pl ? sitesList().find((x) => pl.names.includes(x)) : undefined; } },
+    { key: 'site', label: 'Site', type: 'chips', options: () => sitesList(), must: true, kept: true, def: () => { const here = siteAt(S.pos); if (here) return here.name; const pl = placeAt(S.pos); return pl ? sitesList().find((x) => pl.names.includes(x)) : undefined; } },
     { key: 'area', label: 'Area letter', type: 'chips', options: AREAS, must: true },
     { key: 'prefix', label: 'Area prefix: the digit that opens every locus, feature and basket number given by this tablet in this area (two tablets in one area take different digits)', type: 'chips', options: ['1', '2', '3', '4', '5', '6', '7', '8', '9'], must: true, def: '1' },
     { key: 'manager', label: 'Area manager', type: 'line', kept: true }, { key: 'text', label: 'Description', type: 'text' } ],
@@ -256,9 +264,12 @@ const itmToLatLon = (E, N) => { const g = tmInv(E, N, ITM); return ilShift(g[0],
 const inIsrael = (p) => !!p && p.lat > 29.4 && p.lat < 33.4 && p.lon > 34.2 && p.lon < 35.95;
 const itmText = (p) => { const [e, n] = toItm(p.lat, p.lon); return 'ITM ' + e.toFixed(1) + ' E, ' + n.toFixed(1) + ' N'; };
 let gridItm = false; try { gridItm = localStorage.getItem('pda:grid') === 'itm'; } catch (e) { /* no storage */ }
+const heightText = (a) => (a.alt_m == null ? '' : '<br>Height from the device: ' + a.alt_m + ' m on the ellipsoid' + (a.alt_acc_m != null ? ' ±' + a.alt_acc_m + ' m' : '') + (a.alt_msl_m != null ? ', about ' + a.alt_msl_m + ' m by sea level' : ''));
 function autoFields() {
-  const t = times(); const p = S.pos; const pl = placeAt(p); const itm = inIsrael(p) ? toItm(p.lat, p.lon) : null;
-  return { itm_e: itm ? Number(itm[0].toFixed(2)) : undefined, itm_n: itm ? Number(itm[1].toFixed(2)) : undefined, place: pl ? pl.text : null, place_ids: pl ? pl.ids : null, person: S.name, role: S.role || undefined, device_type: deviceType(), time_local: t.local, time_zone: t.zone, time_utc: t.iso, app: APP_VERSION,
+  const t = times(); const p = S.pos; const pl = placeAt(p); const itm = inIsrael(p) ? toItm(p.lat, p.lon) : null; const here = siteAt(p), gd = here && Number.isFinite(here.geoid_m) ? here.geoid_m : null;
+  // Heights (0.33): alt_m is the height the device gives, counted from the ellipsoid and negative where the ground is below it;
+  // alt_msl_m is the same height by sea level, with the site's geoid figure. Nothing is cut off at zero.
+  return { site: here ? here.name : undefined, alt_acc_m: p && p.altAcc != null ? p.altAcc : undefined, alt_msl_m: p && p.alt != null && gd != null ? Number((p.alt - gd).toFixed(2)) : undefined, geoid_m: p && p.alt != null && gd != null ? gd : undefined, itm_e: itm ? Number(itm[0].toFixed(2)) : undefined, itm_n: itm ? Number(itm[1].toFixed(2)) : undefined, place: pl ? pl.text : null, place_ids: pl ? pl.ids : null, person: S.name, role: S.role || undefined, device_type: deviceType(), time_local: t.local, time_zone: t.zone, time_utc: t.iso, app: APP_VERSION,
     lat: p ? p.lat : null, lon: p ? p.lon : null, acc_m: p ? p.acc : null, alt_m: p ? p.alt : null, fix_age_s: p ? Math.round((Date.now() - p.at) / 1000) : null };
 }
 
@@ -270,7 +281,7 @@ function startGps() {
   if (!navigator.geolocation) { gpsNote = 'not offered'; return; }
   if (gpsWatch !== null) navigator.geolocation.clearWatch(gpsWatch);
   gpsWatch = navigator.geolocation.watchPosition((g) => {
-    S.pos = { lat: g.coords.latitude, lon: g.coords.longitude, acc: Math.round(g.coords.accuracy), alt: g.coords.altitude == null ? null : Math.round(g.coords.altitude), at: Date.now() };
+    S.pos = { lat: g.coords.latitude, lon: g.coords.longitude, acc: g.coords.accuracy < 2 ? Number(g.coords.accuracy.toFixed(2)) : Math.round(g.coords.accuracy), alt: g.coords.altitude == null ? null : Number(g.coords.altitude.toFixed(2)), altAcc: g.coords.altitudeAccuracy == null ? null : Number(g.coords.altitudeAccuracy.toFixed(2)), at: Date.now() }; // centimeters are kept: an RTK receiver gives them (until 0.32 the height was rounded to a whole meter)
     gpsNote = ''; gpsShow();
     if (S.walk) S.walk.pts.push([S.pos.lat, S.pos.lon, S.pos.acc]);
     if (meMarker) { meMarker.setLatLng([S.pos.lat, S.pos.lon]); if (!mapCentered) { map.setView([S.pos.lat, S.pos.lon], 16); mapCentered = true; } }
@@ -563,12 +574,12 @@ function readingsField(w, ans, key, after) {
 // ---------- number blocks (trial 14): each tablet takes blocks of numbers for an area from the cloud, so that two
 // tablets offline in one area never give the same number. With no numbers left the number is provisional. ----------
 // The table of feature types (0.32): Admin and PI change it here; it is kept on the device and shared through the cloud.
-async function ftLoad() { const v = await get('kv', 'feature_types'); if (Array.isArray(v) && v.length) FEATURE_TYPES = v; }
+async function ftLoad() { const v = await get('kv', 'feature_types'); if (Array.isArray(v) && v.length) FEATURE_TYPES = v; const st = await get('kv', 'sites'); if (sitesOk(st)) SITES = st; }
 async function ftSync() {
   const dirty = await get('kv', 'feature_types_dirty');
-  if (dirty && isFull() && S.user.token) { await api('lists_put', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ device: S.device, token: S.user.token, key: 'feature_types', list: FEATURE_TYPES }) }); await put('kv', false, 'feature_types_dirty'); }
-  else if (dirty) return; // a change made here that could not be sent stays until it can
-  const r = await api('lists'); if (Array.isArray(r.feature_types) && r.feature_types.length) { FEATURE_TYPES = r.feature_types; await put('kv', FEATURE_TYPES, 'feature_types'); }
+  if (!dirty) { /* nothing to send: only read the team's tables below */ } else if (isFull() && S.user.token) { await api('lists_put', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ device: S.device, token: S.user.token, key: 'feature_types', list: FEATURE_TYPES }) }); await put('kv', false, 'feature_types_dirty'); }
+  else { const r0 = await api('lists'); if (sitesOk(r0.sites)) { SITES = r0.sites; await put('kv', SITES, 'sites'); } return; } // a change made here that could not be sent stays until it can; the sites are read all the same
+  const r = await api('lists'); if (sitesOk(r.sites)) { SITES = r.sites; await put('kv', SITES, 'sites'); } if (Array.isArray(r.feature_types) && r.feature_types.length) { FEATURE_TYPES = r.feature_types; await put('kv', FEATURE_TYPES, 'feature_types'); }
 }
 async function ftKeep(list) { FEATURE_TYPES = list; await put('kv', list, 'feature_types'); await put('kv', true, 'feature_types_dirty'); ftShow(); $('ftMsg').textContent = 'Kept on this device.';
   ftSync().then(() => { $('ftMsg').textContent = S.user.token ? 'Kept, and shared with the team.' : 'Kept on this device. Sign in with your email to share it with the team.'; ftShow(); }, (e) => { $('ftMsg').textContent = 'Kept on this device; it is shared at the next Sync (' + e.message + ').'; }); }
@@ -639,13 +650,15 @@ async function editRecord(id) {
   S.draft = { ...p, answers: p.answers || {}, photos: p.photos || [], editing: true }; await openForm();
 }
 function geomText(g) { return !g ? '' : '<br>Shape: ' + g.type + (g.area_m2 ? ', ' + g.area_m2.toFixed(1) + ' m²' : '') + (g.length_m ? ', ' + g.length_m.toFixed(1) + ' m' : '') + ', ' + g.points.length + ' point(s)'; }
+// Levels below sea level (Ein Gedi): the number fields take a minus sign; where a tablet's number keyboard has none, this button turns the sign.
+function signBtn(target) { const b = document.createElement('span'); b.className = 'chip'; b.textContent = '±'; b.style.cssText = 'flex:none;margin:0;padding:8px 14px'; b.onclick = () => { const e = target(); if (!e || e.value === '') return; e.value = String(-Number(e.value)); e.dispatchEvent(new Event('input')); }; return b; }
 async function openForm() {
   const d = S.draft, F = formOf(d.form), a = d.auto, ans = d.answers; const recs = (await parsedRecs()).filter((r) => r.id !== d.id);
   const head = () => { $('recTitle').innerHTML = '<b>' + F.name + (ans.code && F.id !== 'area' ? ' · ' + ans.code : '') + '</b>' + (d.editing ? ' · editing' : '') + '<br><span class="sm">' + (F.about || '') + '</span>';
     $('placeRow').style.display = ['area', 'square', 'locus', 'feature', 'basket', 'object'].includes(F.id) ? 'none' : ''; // the excavation's own records sit in their area, and the area in its site
     if (document.activeElement !== $('placeEdit')) $('placeEdit').value = a.place || '';
     $('placeEdit').oninput = () => { a.place = $('placeEdit').value.trim() || null; a.place_edited = true; saveDraft(); };
-    $('autoBox').innerHTML = '<b>Filled by the app:</b> ' + a.person + ' · ' + a.device_type + '<br>' + (a.lat == null ? 'no position yet' : a.lat.toFixed(5) + ', ' + a.lon.toFixed(5) + ' ±' + a.acc_m + ' m' + (a.alt_m == null ? '' : ' · ' + a.alt_m + ' m') + (a.itm_e ? '<br>ITM ' + a.itm_e.toFixed(1) + ' E, ' + a.itm_n.toFixed(1) + ' N' : '')) + '<br>' + recTime(a) + geomText(d.geometry); };
+    $('autoBox').innerHTML = '<b>Filled by the app:</b> ' + a.person + ' · ' + a.device_type + '<br>' + (a.lat == null ? 'no position yet' : a.lat.toFixed(5) + ', ' + a.lon.toFixed(5) + ' ±' + a.acc_m + ' m' + heightText(a) + (a.itm_e ? '<br>ITM ' + a.itm_e.toFixed(1) + ' E, ' + a.itm_n.toFixed(1) + ' N' : '')) + '<br>' + recTime(a) + geomText(d.geometry); };
   const box = $('formBox'); box.innerHTML = ''; const wraps = [];
   const changed = () => {
     const shown = F.derive ? F.derive(ans, recs) || {} : {};
@@ -670,7 +683,8 @@ async function openForm() {
       const e = el('select'); e.innerHTML = '<option value=""></option>' + all_.map((o) => '<option>' + o + '</option>').join(''); if (ans[f.key]) e.value = ans[f.key];
       e.onchange = () => { if (f.key === 'parent') ans.number = null; ans[f.key] = e.value; changed(); }; w.appendChild(e);
     } else if (f.type === 'number') {
-      const e = el('input', { type: 'number', inputMode: 'decimal', step: 'any', value: ans[f.key] == null ? '' : ans[f.key] }); e.oninput = () => { ans[f.key] = e.value === '' ? null : Number(e.value); saveDraft(); }; w.appendChild(e);
+      const e = el('input', { type: 'number', step: 'any', value: ans[f.key] == null ? '' : ans[f.key] }); e.oninput = () => { ans[f.key] = e.value === '' ? null : Number(e.value); saveDraft(); };
+      if (/level/i.test(f.label)) { const row = el('div'); row.style.cssText = 'display:flex;gap:8px;align-items:center'; e.style.margin = '0'; row.append(e, signBtn(() => e)); w.appendChild(row); } else w.appendChild(e);
     } else if (f.type === 'line') {
       const e = el('input', { type: 'text', value: ans[f.key] || '' }); e.oninput = () => { ans[f.key] = e.value; saveDraft(); }; w.appendChild(e);
     } else if (f.type === 'check') {
@@ -682,8 +696,8 @@ async function openForm() {
       dt.oninput = () => { ans[f.key + '_date'] = dt.value; saveDraft(); }; row.append(e, dt); w.appendChild(row);
     } else if (f.type === 'auto') { w.appendChild(el('div', { className: 'auto big' }));
     } else if (f.type === 'levels') {
-      if (!ans[f.key] || typeof ans[f.key] !== 'object') ans[f.key] = {}; const g = el('div', { className: 'lv' });
-      for (const pos of LEVEL_POS) { const c = el('div'); c.appendChild(el('span', { className: 'sm', textContent: pos })); const e = el('input', { type: 'number', inputMode: 'decimal', step: 'any', value: ans[f.key][pos] == null ? '' : ans[f.key][pos] });
+      if (!ans[f.key] || typeof ans[f.key] !== 'object') ans[f.key] = {}; const g = el('div', { className: 'lv' }); let lastLv = null; const sb = signBtn(() => lastLv); sb.textContent = '± of the level touched last (below sea level: minus)'; sb.style.width = 'auto'; w.appendChild(sb);
+      for (const pos of LEVEL_POS) { const c = el('div'); c.appendChild(el('span', { className: 'sm', textContent: pos })); const e = el('input', { type: 'number', step: 'any', value: ans[f.key][pos] == null ? '' : ans[f.key][pos] }); e.onfocus = () => { lastLv = e; };
         e.oninput = () => { if (e.value === '') delete ans[f.key][pos]; else ans[f.key][pos] = Number(e.value); saveDraft(); }; c.appendChild(e); g.appendChild(c); }
       w.appendChild(g);
     } else if (f.type === 'readings') { readingsField(w, ans, f.key, () => { head(); saveDraft(); });
@@ -866,9 +880,9 @@ function geoMeasure(pts, closed) {
 const centroid = (pts) => [pts.reduce((a, p) => a + p[0], 0) / pts.length, pts.reduce((a, p) => a + p[1], 0) / pts.length];
 const cpt = (ll) => map.latLngToContainerPoint(ll);
 function plHeaderText() {
-  const bs = PL.recs.filter((r) => r.form === 'basket' && r.answers.area === PL.area && recTime(r.auto).slice(0, 10) === today()).map((r) => r.answers.number).sort((a, b) => a - b);
+  const bs = PL.recs.filter((r) => r.form === 'basket' && r.answers.area === PL.area && recTime(r.auto).slice(0, 10) === today()).sort((a, b) => String(a.answers.prefix || '').localeCompare(String(b.answers.prefix || '')) || a.answers.number - b.answers.number).map((r) => r.answers.code);
   const us = strat(PL.recs, PL.area).filter((r) => recTime(r.auto).slice(0, 10) === today());
-  return [CFG.project + ' · Daily top plan · Area ' + PL.area + ' · ' + today(), 'First basket: ' + (bs.length ? 'B27' + PL.area + bs[0] : '-') + '   Last basket: ' + (bs.length ? 'B27' + PL.area + bs[bs.length - 1] : '-') + '   Supervisor: ' + S.name,
+  return [(siteOf(PL.recs, PL.area) || (siteAt(S.pos) || {}).name || CFG.project) + ' · Daily top plan · Area ' + PL.area + ' · ' + today(), 'First basket: ' + (bs.length ? bs[0] : '-') + '   Last basket: ' + (bs.length ? bs[bs.length - 1] : '-') + '   Supervisor: ' + S.name,
     'New today: ' + (us.map((r) => r.answers.code).join(', ') || 'none') + (PL.note ? '   · ' + PL.note : '')];
 }
 function plRender() {
@@ -938,7 +952,7 @@ function plInit() {
     else if (PL.tool === 'line') { PL.cur = { t: 's', color: PL.color, straight: true, pts: [w, w] }; PL.items.push(PL.cur); }
     else if (PL.tool === 'poly') { if (!PL.poly) PL.poly = { t: 'p', id: uuid(), pts: [] }; const f = PL.poly.pts[0]; if (PL.poly.pts.length >= 3 && cpt(f).distanceTo(pt) < 18) return plClosePoly(); PL.poly.pts.push(w); plRender(); }
     else if (PL.tool === 'label') { const t = $('plLabel').value; if (!t) return alert('Record something in this area first; labels are picked, not typed.'); PL.items.push({ t: 'l', text: t, at: w }); plRender(); plStore(); }
-    else if (PL.tool === 'level') { const t = prompt('Level at this point (for example 761.32)'); if (t) { PL.items.push({ t: 'v', text: t, at: w }); plRender(); plStore(); } }
+    else if (PL.tool === 'level') { const t = prompt('Level at this point (for example 761.32; below sea level with a minus, for example -392.45)'); if (t) { PL.items.push({ t: 'v', text: t, at: w }); plRender(); plStore(); } }
     else if (PL.tool === 'edit') { const h = plHit(pt); if (h) PL.drag = { ...h, last: w }; }
     else if (PL.tool === 'erase') { const h = plHit(pt, true); if (h && (!h.it.rec || confirm('This shape belongs to ' + h.it.code + '. Remove it from the drawing? The record stays.'))) { PL.items.splice(PL.items.indexOf(h.it), 1); plRender(); plStore(); } } }, true);
   window.addEventListener('pointermove', (e) => { if (!PL.active || (!PL.cur && !PL.drag)) return; const ll = map.mouseEventToLatLng(e), w = [ll.lat, ll.lng];
@@ -1029,13 +1043,16 @@ const CAN_PUBLISH = ['Admin', 'PI', 'Team leader', 'Area manager'];
 async function orthoCloudGet(row) {
   const ac = new AbortController(); const timer = setTimeout(() => ac.abort(), 180000);
   try { const r = await fetch(API + '?op=ortho_get&id=' + row.id, { signal: ac.signal }); if (!r.ok) throw new Error('HTTP ' + r.status); const blob = await r.blob(); if ((await sha256(blob)) !== row.sha256) throw new Error('the file arrived damaged');
-    const o = { id: row.id, name: row.name, bounds: row.bounds, blob, placed: 'from the team folder' + (row.flown ? ', flown ' + row.flown : ''), cloud: true, site: row.site, flown: row.flown, standard: row.standard };
+    const o = { id: row.id, name: row.name, bounds: row.bounds, blob, placed: 'from the team folder' + (row.flown ? ', flown ' + row.flown : ''), cloud: true, site: row.site, site_group: row.site_group, flown: row.flown, standard: row.standard };
     const list = ((await get('kv', 'orthos')) || []).filter((x) => x.id !== o.id); list.push(o); await put('kv', list, 'orthos'); const old = PL.orthos.find((x) => x.id === o.id); if (old) { map.removeLayer(old.overlay); PL.orthos = PL.orthos.filter((x) => x !== old); } await orthoShow(o); return o; }
   catch (e) { throw new Error(e.name === 'AbortError' || e.message === 'Failed to fetch' ? 'the connection is too weak or gone' : e.message); } finally { clearTimeout(timer); }
 }
 async function orthoCloudShow(rows) {
   const box = $('orthoCloud'); box.innerHTML = rows.length ? '' : '<div class="sm">The team folder is empty.</div>';
-  for (const r of rows) { const have = PL.orthos.some((x) => x.id === r.id); const li = document.createElement('div'); li.className = 'li';
+  // Grouped by site, the site where the device stands first (0.33): one folder serves every site of the project.
+  const here = siteAt(S.pos), grp = (r) => r.site_group || 'Other'; let last = null;
+  for (const r of [...rows].sort((a, b) => (grp(b) === (here && here.name)) - (grp(a) === (here && here.name)) || grp(a).localeCompare(grp(b)))) { if (grp(r) !== last) { last = grp(r); box.insertAdjacentHTML('beforeend', '<div class="sgrp"><b>' + esc(last) + '</b>' + (here && here.name === last ? ' <span class="sm">(you are here)</span>' : '') + '</div>'); }
+    const have = PL.orthos.some((x) => x.id === r.id); const li = document.createElement('div'); li.className = 'li';
     li.innerHTML = '<span><b>' + r.name + '</b>' + (r.standard ? ' · <span class="ok">standard</span>' : '') + '<br><span class="sm">' + [r.site, r.flown ? 'flown ' + r.flown : '', mb(r.bytes), r.person ? 'by ' + r.person : '', r.note].filter(Boolean).join(' · ') + '</span></span>';
     const c = document.createElement('span'); c.className = 'chip' + (have ? ' on' : ''); c.textContent = have ? '✓ on this device' : 'Get'; c.onclick = async () => { if (have) { const o = PL.orthos.find((x) => x.id === r.id); PL.show.ortho = true; plTools(); plRender(); return map.fitBounds(o.bounds); }
       $('orthoMsg').textContent = 'Getting "' + r.name + '" (' + mb(r.bytes) + ')…'; try { const o = await orthoCloudGet(r); PL.show.ortho = true; plTools(); plRender(); map.fitBounds(o.bounds); $('orthoMsg').textContent = '"' + r.name + '" is on the map and stays on this device.'; } catch (e) { $('orthoMsg').textContent = 'Not taken: ' + e.message + '.'; } orthoCloudShow(rows); };
@@ -1044,16 +1061,18 @@ async function orthoCloudShow(rows) {
 async function orthoLook(getStandard) {
   $('orthoMsg').textContent = 'Looking in the team folder…'; let rows;
   try { rows = (await api('ortho_list')).orthos; } catch (e) { $('orthoMsg').textContent = 'The team folder could not be reached: ' + e.message + '.'; return; }
-  let n = 0; if (getStandard) for (const r of rows.filter((x) => x.standard && !PL.orthos.some((o) => o.id === x.id))) { try { await orthoCloudGet(r); n++; } catch (e) { break; } }
+  const here = siteAt(S.pos); // the standard orthophotos of the site where the device stands; of every site while the place is not known
+  let n = 0; if (getStandard) for (const r of rows.filter((x) => x.standard && (!here || !x.site_group || x.site_group === here.name) && !PL.orthos.some((o) => o.id === x.id))) { try { await orthoCloudGet(r); n++; } catch (e) { break; } }
   if (n) { PL.show.ortho = true; plTools(); plRender(); }
-  $('orthoMsg').textContent = rows.length + ' orthophoto(s) in the team folder' + (n ? '; ' + n + ' standard one(s) taken to this device' : '') + '. Touch "Get" to take one.'; orthoCloudShow(rows);
+  $('orthoMsg').textContent = rows.length + ' orthophoto(s) in the team folder' + (n ? '; ' + n + ' standard one(s)' + (here ? ' of ' + here.name : '') + ' taken to this device' : '') + '. Touch "Get" to take one.'; orthoCloudShow(rows);
 }
 async function orthoPublish(o) {
   if (!CAN_PUBLISH.includes(S.role)) return alert('Publishing an orthophoto to the team is for the Admin, the Team leader and Area managers.');
-  const site = prompt('Publish "' + o.name + '" to the team folder.\nWhich place or area does it show? (for example: Zuun, Area A)', o.site || ''); if (site === null) return;
+  const sg = prompt('Publish "' + o.name + '" to the team folder.\nOf which site? (' + sitesList().join(', ') + ')', o.site_group || (siteAt({ lat: (o.bounds[0][0] + o.bounds[1][0]) / 2, lon: (o.bounds[0][1] + o.bounds[1][1]) / 2 }) || {}).name || ''); if (sg === null) return;
+  const site = prompt('Which place or area of the site does it show? (for example: Zuun, Area A)', o.site || ''); if (site === null) return;
   const flown = prompt('On which day was it flown? (year-month-day)', o.flown || today()); if (flown === null) return; const note = prompt('A note for the team (may stay empty)', '') || '';
   $('orthoMsg').textContent = 'Publishing "' + o.name + '" (' + mb(o.blob.size) + '). Keep the app open…';
-  try { const meta = { name: o.name, site, flown, note, bounds: o.bounds, mime: o.blob.type || 'image/webp', person: S.name }; const u = new URL(API); u.searchParams.set('op', 'ortho_put'); u.searchParams.set('device', S.device); u.searchParams.set('id', o.id); u.searchParams.set('sha', await sha256(o.blob)); u.searchParams.set('meta', JSON.stringify(meta));
+  try { const meta = { name: o.name, site, site_group: sg.trim(), flown, note, bounds: o.bounds, mime: o.blob.type || 'image/webp', person: S.name }; const u = new URL(API); u.searchParams.set('op', 'ortho_put'); u.searchParams.set('device', S.device); u.searchParams.set('id', o.id); u.searchParams.set('sha', await sha256(o.blob)); u.searchParams.set('meta', JSON.stringify(meta));
     const r = await fetch(u, { method: 'POST', headers: { 'content-type': meta.mime }, body: o.blob }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
     o.cloud = true; o.site = site; o.flown = flown; const list = (await get('kv', 'orthos')) || []; const st = list.find((x) => x.id === o.id); if (st) { st.cloud = true; st.site = site; st.flown = flown; await put('kv', list, 'orthos'); }
     $('orthoMsg').textContent = '"' + o.name + '" is published. The other devices find it with "Look in the team folder".'; orthoList(); }

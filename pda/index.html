@@ -15,7 +15,7 @@ button.p{background:#b5532a;border-color:#b5532a;color:#fff;font-size:19px;paddi
 label{display:block;font-size:13px;color:#56677a;margin:10px 0 3px}
 input[type=text],input[type=number],select,textarea{width:100%;border:1.5px solid #8796a5;border-radius:8px;padding:11px;font-size:16px;background:#fff}
 .auto{background:#eef3e6;border:1px dashed #7c9160;border-radius:8px;padding:8px 10px;font-size:13px;line-height:1.5}
-.chip{display:inline-block;border:1.5px solid #8796a5;border-radius:16px;padding:8px 13px;margin:3px 4px 3px 0;background:#fff}.chip.on{background:#27455c;color:#fff;border-color:#27455c}.chip.inf{background:#eef4f8;border:1.5px dashed #b9c7d3;color:#56677a}
+.chip{display:inline-block;border:1.5px solid #8796a5;border-radius:16px;padding:8px 13px;margin:3px 4px 3px 0;background:#fff}.chip.on{background:#27455c;color:#fff;border-color:#27455c}.sgrp{margin:10px 0 2px;padding-top:6px;border-top:1px solid #c9d3dc}.chip.inf{background:#eef4f8;border:1.5px dashed #b9c7d3;color:#56677a}
 .li{border-bottom:1px solid #d6dde3;padding:9px 0;display:flex;justify-content:space-between;gap:10px}.li span:last-child{text-align:right}
 h4{margin:16px 0 4px;font-size:13px;color:#27455c;text-transform:uppercase;letter-spacing:.4px}
 .ok{color:#2e7032;font-weight:bold}.warn{color:#b5532a;font-weight:bold}.sm{font-size:13px;color:#56677a;line-height:1.4}
@@ -35,7 +35,7 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
 </style></head><body>
 <div id="busy" style="display:none;position:fixed;top:0;left:0;right:0;z-index:3000;background:#b5532a;color:#fff;padding:16px 14px;font-weight:bold;font-size:18px;text-align:center;line-height:1.35"><span id="busyT"></span></div>
 <div id="top"><span><span id="back" style="visibility:hidden;border:1.5px solid #fff;border-radius:8px;padding:3px 10px;margin-right:10px">‹ Back</span>PDA</span><span id="who"></span></div>
-<div id="st"><div class="r"><span id="stNet">version 0.32</span><span id="stClock"></span></div>
+<div id="st"><div class="r"><span id="stNet">version 0.33</span><span id="stClock"></span></div>
 <div class="r"><span>GPS accuracy<span id="stBar"><i id="stPtr"></i></span><span id="stGps">searching</span></span><span id="stPos"></span></div>
 <div class="r"><b id="stPlace"></b></div>
 <div class="r"><span id="stUp"></span><span id="stInet"></span></div>
@@ -83,15 +83,15 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
   <div id="mapWrap"><div id="map"></div></div>
   <div class="grid g3"><button id="gPoint">Point</button><button id="gLine">Line</button><button id="gArea">Area</button></div>
   <div class="sm" id="gMsg">Point marks where you stand. Press Line or Area, walk it, press End. The app then asks what it is.</div>
-  <div class="sm">Drawing: choose a tool and draw on the map; "Move map" gives the map back to your finger (with a pen, the finger always moves the map). Shape: touch the corners, then "Close shape"; the app asks what it is and opens its form.</div>
+  <div class="sm">Drawing: choose a tool and draw on the map; "Move map" gives the map back to your finger (while a pen is in use, the finger moves the map). Shape: touch the corners, then "Close shape"; the app asks what it is and opens its form.</div>
   <details><summary>Map layers</summary>
   <div class="grid"><div><label>Base</label><select id="baseSel"></select></div><div><label>Over it</label><select id="overSel"></select></div></div>
   <label>Upper layer shows through at <span id="opV">50</span>% (slide to fade it)</label><input type="range" id="op" min="0" max="100" value="50" style="width:100%">
   <button id="gisBtn">Save all shapes as a GIS file (GeoJSON)</button>
   <div class="sm">Shapes drawn on the map are kept in real coordinates. Drawn over an orthophoto that was imported with its world file, they sit at their true place and open there in QGIS.</div>
   <h4>Orthophotos and map drawings on this device</h4><div id="orthoList"></div>
-  <h4>Team orthophoto folder</h4>
-  <div class="sm">The standard orthophotos of the site and each day's drone orthophoto are kept in one folder in the cloud. With internet, look in it and take what you need; it then stays on this device for the field.</div>
+  <h4>Files of the sites: the team orthophoto folder</h4>
+  <div class="sm">The standard orthophotos of each site (ZBK, Ein Gedi) and each day's drone orthophoto are kept in one folder in the cloud, listed by site, yours first. With internet, look in it and take what you need; it then stays on this device for the field.</div>
   <button id="orthoLook">Look in the team folder</button><div class="sm warn" id="orthoMsg"></div><div id="orthoCloud"></div>
   <label>Imported orthophoto shows at (slide to fade it)</label><input type="range" id="orthoOp" min="0" max="100" value="90" style="width:100%">
   </details>
