@@ -211,7 +211,103 @@ async function repAccess() {
 }
 
 // ---------- the screen ----------
+// ---------- the Mongolia method (0.36): Daily Basket List, daily check, export to Access ----------
+// The export has the three tables of the PI's Mongolia_Site_23_Summer_2024_Excavation.accdb exactly: names, columns in
+// their order, types and text sizes (read from the file on 2026-12-23; pda/tools/zbk_design_2027/demo_data.py holds the
+// same list). It is saved as one Excel file with a sheet per table, which Access appends to the tables of that name.
+const M_UNITS = [['Site_Name', 's', 25], ['Unit Name', 's', 255], ['Area', 's', 255], ['DEFINITION', 's', 255], ['DATE opened', 'd'], ['DATE Closed', 'd'], ['UPPER LEVEL NE', 'n'], ['LOWER LEVEL NE', 'n'], ['UPPER LEVEL SW', 'n'], ['LOWER LEVEL SW', 'n'],
+  ['UPPER NW', 'n'], ['LOWER NW', 'n'], ['UPPER SE', 'n'], ['LOWER SE', 'n'], ['UNIT ABOVE', 's', 30], ['UNIT BELOW', 's', 30], ['Borders', 's', 255], ['Dimensions', 's', 255], ['Reason_for_Opening', 's', 255], ['CLOSED', 'b'], ['Matrix', 's', 255],
+  ['special_finds', 's', 255], ['Stratigraphy', 's', 255], ['WRITTEN BY', 's', 10], ['CHECKED BY', 's', 10], ['ON PLAN', 's', 3], ['CANCELLED', 'b'], ['Baskets', 's', 255], ['Site_No', 's', 255]];
+const M_BASKETS = [['Site Name', 's', 255], ['BASKET', 's', 255], ['Unit_Name', 's', 255], ['Area', 's', 1], ['DATE', 'd'], ['UPPER LEVEL', 'n'], ['LOWER LEVEL', 'n'], ['CONTENTS', 's', 255], ['STR  COMMENTS', 's', 66], ['Restoration', 'b'], ['Comments', 's', 255], ['Field1', 's', 255], ['Field2', 'n']];
+const M_POTTERY = [['Basket', 's', 255], ['Total_Sherds', 'n'], ['SherdsUnknown', 'n'], ['Neolithic', 'n'], ['Liao', 'n'], ['Modern', 'n'], ['TotalForDrawing', 'n'], ['Ground_Stone_Tools', 'n'], ['Flakes', 'n'], ['remarks', 's', 255], ['Complete vessels', 'b'], ['Field1', 's', 255]];
+const mNum = (x) => Number(x.answers.code) || 0;
+const mUnits = (rs, area) => rs.filter((x) => x.form === 'unit' && x.answers.code && (!area || x.answers.area === area)).sort((a, b) => mNum(a) - mNum(b));
+const mBaskets = (rs, area) => rs.filter((x) => x.form === 'mbasket' && x.answers.code && (!area || x.answers.area === area)).sort((a, b) => mNum(a) - mNum(b));
+const mContents = (a) => otherText(a.contents, a.contents_other);
+const mLv = (o, k) => (o && Number.isFinite(o[k]) ? o[k] : null);
+const mNumOr = (v) => (v === '' || v == null || !Number.isFinite(Number(v)) ? null : Number(v));
+// The unit above is the one this unit "is below", and every unit that wrote "is above" this one; the unit below the reverse.
+function mNeighbors(u, us, own, inv) { const c = u.answers.code; return [...new Set([...repRel(u, own), ...us.filter((o) => o !== u && repArr(o.answers.relations).some((x) => x.rel === inv && x.to === c)).map((o) => o.answers.code)])].sort((a, b) => Number(a) - Number(b)); }
+function mAccessTables(rs, area) {
+  const us = mUnits(rs, area), bs = mBaskets(rs, area), all = mUnits(rs);
+  const units = us.map((u) => { const a = u.answers;
+    return [siteOf(rs, a.area), a.code, a.area, typeText(a) + (a.uncertain ? ' (?)' : ''), repDay(u), a.closed ? a.closed_date || '' : '', mLv(a.upper, 'NE'), mLv(a.lower, 'NE'), mLv(a.upper, 'SW'), mLv(a.lower, 'SW'), mLv(a.upper, 'NW'), mLv(a.lower, 'NW'), mLv(a.upper, 'SE'), mLv(a.lower, 'SE'),
+      mNeighbors(u, all, 'is below', 'is above').join(', '), mNeighbors(u, all, 'is above', 'is below').join(', '), a.borders || '', a.dimensions || '', otherText(a.reason, a.reason_other), !!a.closed, a.matrix || '', a.special_finds || '',
+      repArr(a.relations).map((x) => x.rel.replace(/^is /, '') + ' ' + x.to).join('; '), u.auto.person || '', a.checked_by || '', a.on_plan ? 'Yes' : 'No', !!a.cancelled, bs.filter((b) => repUnitOf(b) === a.code).map((b) => b.answers.code).join(', '), '']; });
+  const baskets = bs.map((b) => { const a = b.answers; return [siteOf(rs, a.area), a.code, repUnitOf(b), a.area, repDay(b), mNumOr(a.upper), mNumOr(a.lower), mContents(a), a.context || '', !!a.restoration, a.comments || '', '', 0]; });
+  const cut = (cols, rows) => rows.map((row) => row.map((v, i) => (cols[i][1] === 's' ? String(v == null ? '' : v).slice(0, cols[i][2]) : v)));
+  return { units: cut(M_UNITS, units), baskets: cut(M_BASKETS, baskets), pottery: [] };
+}
+// An Excel file (.xlsx) written by hand: text, numbers, yes/no and dates as real cell types, so that Access takes each
+// column as the type of its table. Dates are day numbers with a date format; empty cells are left out.
+function repXlsx(sheets) {
+  const X = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, ' ');
+  const col = (i) => { let s = ''; for (i++; i > 0; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + ((i - 1) % 26)) + s; return s; };
+  const strs = [], idx = new Map(), si = (t) => { if (!idx.has(t)) { idx.set(t, strs.length); strs.push(t); } return idx.get(t); };
+  const cell = (v, t, ref) => { if (v == null || v === '') return '';
+    if (t === 'n') return Number.isFinite(Number(v)) ? '<c r="' + ref + '"><v>' + Number(v) + '</v></c>' : '';
+    if (t === 'b') return '<c r="' + ref + '" t="b"><v>' + (v ? 1 : 0) + '</v></c>';
+    if (t === 'd') { const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(String(v)); return m ? '<c r="' + ref + '" s="1"><v>' + (Date.UTC(+m[1], +m[2] - 1, +m[3]) / 86400000 + 25569) + '</v></c>' : ''; }
+    return '<c r="' + ref + '" t="s" s="2"><v>' + si(String(v)) + '</v></c>'; };
+  const head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n', ns = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main', rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const files = sheets.map((sh, k) => ['xl/worksheets/sheet' + (k + 1) + '.xml', head + '<worksheet xmlns="' + ns + '"><sheetData>' +
+    '<row r="1">' + sh.cols.map((c, i) => '<c r="' + col(i) + '1" t="s"><v>' + si(c[0]) + '</v></c>').join('') + '</row>' +
+    sh.rows.map((row, j) => '<row r="' + (j + 2) + '">' + row.map((v, i) => cell(v, sh.cols[i][1], col(i) + (j + 2))).join('') + '</row>').join('') + '</sheetData></worksheet>']);
+  return repZip([
+    ['[Content_Types].xml', head + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' + sheets.map((sh, k) => '<Override PartName="/xl/worksheets/sheet' + (k + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>').join('') + '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/></Types>'],
+    ['_rels/.rels', head + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="' + rel + '/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
+    ['xl/workbook.xml', head + '<workbook xmlns="' + ns + '" xmlns:r="' + rel + '"><sheets>' + sheets.map((sh, k) => '<sheet name="' + X(sh.name) + '" sheetId="' + (k + 1) + '" r:id="rId' + (k + 1) + '"/>').join('') + '</sheets></workbook>'],
+    ['xl/_rels/workbook.xml.rels', head + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + sheets.map((sh, k) => '<Relationship Id="rId' + (k + 1) + '" Type="' + rel + '/worksheet" Target="worksheets/sheet' + (k + 1) + '.xml"/>').join('') + '<Relationship Id="rId' + (sheets.length + 1) + '" Type="' + rel + '/styles" Target="styles.xml"/><Relationship Id="rId' + (sheets.length + 2) + '" Type="' + rel + '/sharedStrings" Target="sharedStrings.xml"/></Relationships>'],
+    ['xl/styles.xml', head + '<styleSheet xmlns="' + ns + '"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="14" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs></styleSheet>'],
+    ...files,
+    ['xl/sharedStrings.xml', head + '<sst xmlns="' + ns + '" count="' + strs.length + '" uniqueCount="' + strs.length + '">' + strs.map((t) => '<si><t xml:space="preserve">' + X(t) + '</t></si>').join('') + '</sst>'] ]);
+}
+async function repAccessM() {
+  const msg = $('repMsg'); msg.textContent = 'Preparing the export…';
+  try { if (!REP.recs) await repLoad(); const t = mAccessTables(REP.recs, $('repArea').value);
+    if (!t.units.length && !t.baskets.length) { msg.textContent = 'No Excavation Units or Baskets of the Mongolia method in these records.'; return; }
+    const zip = repXlsx([{ name: 'excavation units', cols: M_UNITS, rows: t.units }, { name: 'Basket List', cols: M_BASKETS, rows: t.baskets }, { name: 'Pottery sorting', cols: M_POTTERY, rows: t.pottery }]);
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([zip], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); a.download = 'ZBK_export_to_Access_' + times().local.slice(0, 10) + '.xlsx'; a.click();
+    msg.textContent = 'Saved: ' + t.units.length + ' excavation units and ' + t.baskets.length + ' baskets, in the tables and columns of the 2024 database. In Access: External Data, New Data Source, From File, Excel; "Append a copy of the records to the table"; once for each sheet.';
+  } catch (e) { msg.textContent = 'Could not make the export: ' + e.message + '.'; }
+}
+function repMAreas(rs, area) { return area ? [area] : [...new Set([...mUnits(rs), ...mBaskets(rs)].map((x) => x.answers.area))].sort(); }
+function repMList(rs, day, area) { // the Daily Basket List of the PI's paper form: header, then one line per basket
+  let h = '';
+  for (const a of repMAreas(rs.filter((x) => repDay(x) === day), area)) { const bs = mBaskets(rs, a).filter((b) => repDay(b) === day), first = rs.filter((x) => x.answers.area === a && (x.form === 'unit' || x.form === 'mbasket')).map(repDay).filter(Boolean).sort()[0];
+    const dayNo = first ? Math.round((Date.parse(day) - Date.parse(first)) / 86400000) + 1 : 1;
+    h += repHead('Daily Basket List', 'Site: ' + (siteOf(rs, a) || repSiteName(rs)) + ' · Area: ' + a + ' · Date: ' + day + ' · Day ' + dayNo + ' · Registered by: ' + [...new Set(bs.map((b) => b.auto.person).filter(Boolean))].join(', '));
+    h += repTable(['Basket', 'Excavation Unit', 'Upper level', 'Lower level', 'Contents', 'Context', 'Comments on content of the basket'], bs.map((b) => { const x = b.answers; return [x.code, repUnitOf(b), x.upper == null ? '' : x.upper, x.lower == null ? '' : x.lower, mContents(x), x.context || '', x.comments || '']; }));
+    h += '<p class="rsm">First basket: ' + (bs.length ? repEsc(bs[0].answers.code) : '-') + ' · Last basket: ' + (bs.length ? repEsc(bs[bs.length - 1].answers.code) : '-') + ' · ' + bs.length + ' baskets.</p>'; }
+  return h || repHead('Daily Basket List', day) + '<p class="rsm">No baskets of the Mongolia method on this day.</p>';
+}
+function repMCheck(rs, day, area) { // the team leader's daily check of the procedures: what is open, what is missing
+  let h = repHead('Daily check by the team leader · ' + day + (area ? ' · Area ' + area : ''), 'Every point is something the Excavation procedures ask for and the records of the day do not show yet.');
+  const areas = repMAreas(rs, area); if (!areas.length) return h + '<p class="rsm">No Excavation Units of the Mongolia method yet.</p>';
+  for (const a of areas) { const us = mUnits(rs, a).filter((u) => !u.answers.cancelled), bs = mBaskets(rs, a), rows = [], four = ['NW', 'NE', 'SW', 'SE'];
+    const open = us.filter((u) => !u.answers.closed || (u.answers.closed_date || '') >= day), today = bs.filter((b) => repDay(b) === day);
+    for (const u of us) { const x = u.answers, mine = bs.filter((b) => repUnitOf(b) === x.code), act = repDay(u) === day || x.closed_date === day || mine.some((b) => repDay(b) === day); if (!act && x.closed) continue;
+      const add = (t) => rows.push(['Unit ' + x.code, t]);
+      if (four.some((k) => mLv(x.upper, k) == null)) add('Upper level is missing at ' + four.filter((k) => mLv(x.upper, k) == null).join(', '));
+      if (x.closed && four.some((k) => mLv(x.lower, k) == null)) add('Closed, and the lower level is missing at ' + four.filter((k) => mLv(x.lower, k) == null).join(', '));
+      if (!x.dimensions) add('No dimensions'); if (!x.matrix) add('No description of matrix');
+      if (!mNeighbors(u, us, 'is below', 'is above').length && !mNeighbors(u, us, 'is above', 'is below').length && us.length > 1) add('No unit above and no unit below');
+      if (!x.on_plan) add('Plan not drawn'); if (!mine.length) add('No baskets');
+      if (x.closed && !x.checked_by) add('Closed and not checked by the team leader'); }
+    for (const b of today) { const x = b.answers, u = us.find((o) => o.answers.code === repUnitOf(b)), add = (t) => rows.push(['Basket ' + x.code, t]);
+      if (mNumOr(x.upper) == null || mNumOr(x.lower) == null) add('Level is missing'); if (!u) add('Its unit ' + repUnitOf(b) + ' is not in the records');
+      else if (u.answers.closed && (u.answers.closed_date || '') < day) add('Its unit ' + u.answers.code + ' was closed on ' + u.answers.closed_date); }
+    const plan = rs.some((x) => x.form === 'plan' && x.answers.area === a && x.answers.date === day); if (!plan) rows.push(['Area ' + a, 'No Daily Top Plan for this day']);
+    h += '<h3>Area ' + repEsc(a) + '</h3><p class="rsm">Open units: ' + (open.map((u) => u.answers.code).join(', ') || 'none') + ' · Baskets of the day: ' + (today.length ? today[0].answers.code + ' to ' + today[today.length - 1].answers.code + ' (' + today.length + ')' : 'none') + '</p>';
+    h += rows.length ? repTable(['Record', 'Point to check'], rows) : '<p class="rsm">Nothing to correct.</p>'; }
+  return h;
+}
+function repMPreview(rs, area) { const t = mAccessTables(rs, area), pick = (cols, rows, names) => { const ix = names.map((n) => cols.findIndex((c) => c[0] === n)); return rows.map((row) => ix.map((i) => (row[i] === true ? 'Yes' : row[i] === false ? 'No' : row[i] == null ? '' : row[i]))); };
+  const un = ['Unit Name', 'Area', 'DEFINITION', 'DATE opened', 'DATE Closed', 'UPPER NW', 'LOWER NW', 'UNIT ABOVE', 'UNIT BELOW', 'Dimensions', 'Reason_for_Opening', 'Baskets'], bn = ['BASKET', 'Unit_Name', 'Area', 'DATE', 'UPPER LEVEL', 'LOWER LEVEL', 'CONTENTS', 'STR  COMMENTS', 'Restoration', 'Comments'];
+  return repHead('Export to Access' + (area ? ' · Area ' + area : ''), 'The tables of the 2024 database. Shown here: the main columns; the file holds all of them.') + '<h3>excavation units (' + t.units.length + ')</h3>' + repTable(un, pick(M_UNITS, t.units, un)) + '<h3>Basket List (' + t.baskets.length + ')</h3>' + repTable(bn, pick(M_BASKETS, t.baskets, bn));
+}
 function reportsShow() {
+  document.querySelectorAll('#repKinds .chip').forEach((c) => { const m = ['mlist', 'mcheck', 'maccess'].includes(c.dataset.k); c.style.display = m === isMon() ? '' : 'none'; }); if (['mlist', 'mcheck', 'maccess'].includes(REP.kind) !== isMon()) REP.kind = isMon() ? 'mlist' : 'daily';
   const can = isFull() && S.user && S.user.token;
   $('repSrcTeam').style.display = isFull() ? '' : 'none';
   $('repSrcNote').textContent = isFull() && !can ? 'For the whole team: sign in once more with your email (touch your name at the top).' : '';
@@ -220,8 +316,8 @@ function reportsShow() {
 }
 function repKind(k) {
   REP.kind = k; document.querySelectorAll('#repKinds .chip').forEach((c) => c.classList.toggle('on', c.dataset.k === k));
-  $('repDateRow').style.display = k === 'daily' || k === 'weekly' ? '' : 'none'; $('repDateL').textContent = k === 'weekly' ? 'Last day of the week' : 'Date';
-  $('repAreaRow').style.display = k === 'daily' || k === 'weekly' ? '' : 'none'; $('repSqRow').style.display = k === 'square' ? '' : 'none'; $('repAccess').style.display = k === 'season' ? '' : 'none';
+  const dated = ['daily', 'weekly', 'mlist', 'mcheck'].includes(k); $('repDateRow').style.display = dated ? '' : 'none'; $('repDateL').textContent = k === 'weekly' ? 'Last day of the week' : 'Date';
+  $('repAreaRow').style.display = dated || k === 'maccess' ? '' : 'none'; $('repAccessM').style.display = k === 'maccess' ? '' : 'none'; $('repSqRow').style.display = k === 'square' ? '' : 'none'; $('repAccess').style.display = k === 'season' ? '' : 'none';
 }
 async function repMake() {
   const msg = $('repMsg'), out = $('repOut'); msg.textContent = REP.source === 'team' ? 'Reading the team\'s records from the cloud…' : 'Making the report…'; out.innerHTML = '';
@@ -229,6 +325,7 @@ async function repMake() {
   try {
   const area = $('repArea').value, rs = REP.recs;
   if (REP.kind === 'square') { const sq = $('repSq').value.trim(); if (!sq) { msg.textContent = 'Type or choose the square.'; return; } REP.html = repSquare(rs, sq); }
+  else if (REP.kind === 'mlist') REP.html = repMList(rs, $('repDate').value, area); else if (REP.kind === 'mcheck') REP.html = repMCheck(rs, $('repDate').value, area); else if (REP.kind === 'maccess') REP.html = repMPreview(rs, area);
   else REP.html = REP.kind === 'daily' ? repDaily(rs, $('repDate').value, area) : REP.kind === 'weekly' ? repWeekly(rs, $('repDate').value, area) : repSeason(rs);
   out.innerHTML = REP.html; msg.textContent = ''; $('repPrint').style.display = $('repSave').style.display = ''; out.scrollIntoView();
   const sqs = [...new Set(repUnits(rs).flatMap(repSquares))].sort(); $('repSqList').innerHTML = sqs.map((s) => '<option value="' + repEsc(s) + '">').join('');
@@ -243,5 +340,5 @@ function reportsInit() {
   document.querySelectorAll('#repKinds .chip').forEach((c) => { c.onclick = () => repKind(c.dataset.k); });
   document.querySelectorAll('#repSrc .chip').forEach((c) => { c.onclick = () => { if (c.dataset.s === 'team' && !(S.user && S.user.token)) return alert('The whole team\'s records are for the Admin and the PI signed in by email. Touch your name at the top and sign in with your email.'); REP.source = c.dataset.s; REP.recs = null; document.querySelectorAll('#repSrc .chip').forEach((x) => x.classList.toggle('on', x === c)); }; });
   $('repArea').innerHTML = '<option value="">All areas</option>' + AREAS.map((a) => '<option value="' + a + '">Area ' + a + '</option>').join('');
-  $('repMake').onclick = repMake; $('repPrint').onclick = () => window.print(); $('repSave').onclick = repSaveHtml; $('repAccess').onclick = repAccess;
+  $('repMake').onclick = repMake; $('repPrint').onclick = () => window.print(); $('repSave').onclick = repSaveHtml; $('repAccess').onclick = repAccess; $('repAccessM').onclick = repAccessM;
 }

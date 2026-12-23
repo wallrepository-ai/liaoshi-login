@@ -5,7 +5,7 @@
 // Owner's rule (2026-12-15): the app never tests whether there is a network. It touches the network only when the
 // user presses Sync now or sends the report.
 'use strict';
-const APP_VERSION = '0.35'; // versions are 0.N until the app is stable, then 1.0 (owner, 2026-12-18); before 0.25 they were called trial-N
+const APP_VERSION = '0.36'; // versions are 0.N until the app is stable, then 1.0 (owner, 2026-12-18); before 0.25 they were called trial-N
 const CFG = window.PDA_CONFIG || { code: 'PDA', name: 'PhotoDocoApp', project: 'ZBK' }; // name, mailbox and project: pda-config.js
 const API = 'https://mzjfnyjparfdeiohlxoa.supabase.co/functions/v1/pda-sync';
 const $ = (id) => document.getElementById(id);
@@ -32,7 +32,15 @@ const sitesList = () => [...new Set([...SITES.map((x) => x.name), ...LOCS.filter
 const REL_PAIRS = [['is above', 'is below'], ['cuts', 'is cut by'], ['fills', 'is filled by'], ['abuts', 'is abutted by'], ['seals', 'is sealed by'], ['is the same as', 'is the same as'], ['is contemporary with', 'is contemporary with'], ['bonds with', 'bonds with']];
 const RELS = [...new Set(REL_PAIRS.flat())]; const REL_INV = {}; for (const [a, b] of REL_PAIRS) { REL_INV[a] = b; REL_INV[b] = a; }
 const LEVEL_POS = ['NW', 'N', 'NE', 'W', 'Center', 'E', 'SW', 'S', 'SE'];
-const strat = (recs, area) => recs.filter((r) => (r.form === 'locus' || r.form === 'feature') && r.answers.code && (!area || r.answers.area === area));
+// (0.36) Two methods of recording in one app (owner, 2026-12-23). 'eingedi': Area, Square, Locus, Feature, Basket, Object.
+// 'mongolia': the PI's excavation procedures and his 2024 Access database, in his words only: Area, Excavation Unit,
+// Basket. The method is picked by hand in Tools, never by position; an Admin or PI can lock the Mongolia method for the
+// whole team (pda.config method_lock, read with the team's tables). Records of both methods live side by side.
+let METHOD = 'eingedi', METHOD_LOCK = '';
+const isMon = () => METHOD === 'mongolia';
+const isBk = (r) => r.form === 'basket' || r.form === 'mbasket';
+const isUnit = (r) => r.form === 'locus' || r.form === 'feature' || r.form === 'unit';
+const strat = (recs, area) => recs.filter((r) => (isMon() ? r.form === 'unit' : r.form === 'locus' || r.form === 'feature') && r.answers.code && (!area || r.answers.area === area));
 // Codes (0.32, the tester's scheme): kind letter, year, area letter, area prefix (one digit), running number within the
 // area and prefix: three digits for a locus or feature, four for a basket. L27B3001 is locus 1 of prefix 3 in area B of
 // 2027; B27B30001 is basket 1 there. The tablet numbers by itself, with or without internet: a tablet belongs to a person
@@ -58,7 +66,8 @@ const FORMS = {
   area: { id: 'area', version: 2, name: 'Area', about: 'An excavation area of a site. It has a letter only. Opened once, by the area manager.', fields: [
     { key: 'site', label: 'Site', type: 'chips', options: () => sitesList(), must: true, kept: true, def: () => { const here = siteAt(S.pos); if (here) return here.name; const pl = placeAt(S.pos); return pl ? sitesList().find((x) => pl.names.includes(x)) : undefined; } },
     { key: 'area', label: 'Area letter', type: 'chips', options: AREAS, must: true },
-    { key: 'prefix', label: 'Area prefix: the digit that opens every locus, feature and basket number given by this tablet in this area (two tablets in one area take different digits)', type: 'chips', options: ['1', '2', '3', '4', '5', '6', '7', '8', '9'], must: true, def: '1' },
+    { key: 'prefix', label: 'Area prefix: the digit that opens every locus, feature and basket number given by this tablet in this area (two tablets in one area take different digits)', type: 'chips', options: ['1', '2', '3', '4', '5', '6', '7', '8', '9'], must: true, def: '1', showIf: () => !isMon() },
+    { key: 'bank', label: 'Number bank of the area: the first digit of its unit numbers (1 gives units 101-199 and baskets 1001-1999; in 2024 Area G had 7)', type: 'chips', options: ['1', '2', '3', '4', '5', '6', '7', '8', '9'], must: true, showIf: () => isMon() },
     { key: 'manager', label: 'Area manager', type: 'line', kept: true }, { key: 'text', label: 'Description', type: 'text' } ],
     derive: (a) => { a.code = a.area ? 'Area ' + a.area : null; return {}; }, title: (a) => 'Area ' + a.area + (a.site ? ' · ' + a.site : '') },
   locus: { id: 'locus', version: 3, name: 'Locus', about: 'A deposit: soil, fill, collapse, accumulation.', fields: [areaField, numField('Locus number'),
@@ -101,6 +110,49 @@ const FORMS = {
 FORMS.square = { id: 'square', version: 2, name: 'Square', about: 'A square of the excavation grid inside an area.', fields: [areaField,
   { key: 'name', label: 'ID of the square (for example AI18)', type: 'line', must: true }, { key: 'size', label: 'Size', type: 'chips', options: ['1 x 1 m', '2 x 2 m', '3 x 3 m', '4 x 4 m', '5 x 5 m'] }, { key: 'text', label: 'Notes', type: 'text' } ],
   derive: (a) => { a.code = a.area && a.name ? 'Sq ' + a.name : null; return {}; }, title: (a) => 'Square ' + a.name + ' · Area ' + a.area };
+// ---- the Mongolia method (0.36): the Excavation Unit Form and the Daily Basket List of the PI's procedures ----
+// Numbers come from the bank of the area: units 101-199 in Area A, 201-299 in B; baskets ten times larger, 1001-1999 in A.
+const UNIT_DEFS = ['Top soil', 'Accumulation', 'Accumulation below top soil', 'Accumulation above floor', 'Debris', 'Fill', 'Floor', 'Wall', 'Pit', 'Pit fill', 'Post hole', 'Installation', 'Hearth layer', 'Ashy layer', 'Sterile sediment'];
+const UNIT_REASONS = ['Opening of the area', 'Change in sediment', 'Excavating pit', 'Excavating post hole', 'Exploring', 'Expanding', 'Splitting a unit'];
+const UNIT_RELS = ['is below', 'is above', 'seals', 'is sealed by', 'approaches to', 'abuts'];
+const BASKET_CONTENTS = ['Pottery', 'Bones', 'Bone-Object', 'Metal', 'Figurine', 'Ground-Stone', 'Stone-Tool', 'Flint', 'C14', 'Sample', 'Flotation', 'Geology', 'Wood', 'Charcoal', 'Soil sample', 'Bulk sample', 'Block sample', 'Glass', 'Stone']; // the procedures' list, then what the 2024 Basket List also holds
+// The bank's digit is set in the Area record (2024: Area G took 7, so units 701... and baskets 7001...); without it the place of the letter is taken (A 1, B 2).
+const bankBase = (recs, area, mult) => { const r = areaRec(recs, area); return (Number(r && r.answers.bank) || AREAS.indexOf(area) + 1) * mult; };
+function bankNo(a, recs, form, mult) { if (!a.number || a.bank_area !== a.area) { a.bank_area = a.area; a.number = Math.max(bankBase(recs, a.area, mult), ...recs.filter((r) => r.form === form && r.answers.area === a.area).map((r) => Number(r.answers.number) || 0)) + 1; } }
+const otherText = (v, o) => (v === 'Other' && o ? o : v || '');
+FORMS.unit = { id: 'unit', version: 1, name: 'Excavation Unit', about: 'Excavation Unit Form. A new unit is opened with every change; its number comes from the bank of the area.', fields: [areaField, numField('Unit Number'),
+  { key: 'team_leader', label: 'Team Leader', type: 'line', kept: true },
+  { key: 'relations', label: 'Stratigraphy: unit above, unit below (above, below, seals, sealed by, approaching to, abuts to)', type: 'relations', rels: UNIT_RELS },
+  { key: 'sw_e', label: 'Unit Southwest Corner, E (RTK)', type: 'number' }, { key: 'sw_n', label: 'Unit Southwest Corner, N (RTK)', type: 'number' },
+  { key: 'dimensions', label: 'Unit Dimensions, m E-W by m N-S (for example 4*4)', type: 'line', def: '4*4' },
+  { key: 'upper', label: 'Upper level', type: 'levels', pos: ['NW', 'NE', 'SW', 'SE'] }, { key: 'lower', label: 'Lower level', type: 'levels', pos: ['NW', 'NE', 'SW', 'SE'] },
+  { key: 'reason', label: 'Reason for opening', type: 'choice', options: [...UNIT_REASONS, 'Other'], must: true }, { key: 'reason_other', label: 'Other reason, written by hand', type: 'line', must: true, showIf: (a) => a.reason === 'Other' },
+  { key: 'definition', label: 'Definition', type: 'choice', options: [...UNIT_DEFS, 'Other'], must: true }, { key: 'definition_other', label: 'Other definition, written by hand', type: 'line', must: true, showIf: (a) => a.definition === 'Other' },
+  { key: 'borders', label: 'Borders', type: 'text' },
+  { key: 'matrix', label: 'Description of Matrix (hardness, color, quantity of sherds, bones etc.)', type: 'text' },
+  { key: 'special_finds', label: 'Special finds', type: 'text' },
+  { key: 'on_plan', label: 'Plan drawn', type: 'check' },
+  { key: 'closed', label: 'Closed (date close)', type: 'checkdate' },
+  { key: 'checked_by', label: 'Checked by (team leader)', type: 'line' },
+  { key: 'cancelled', label: 'Cancelled', type: 'check' } ],
+  derive: (a, recs) => { if (!a.area) { a.code = null; return { number: 'choose the area first' }; } bankNo(a, recs, 'unit', 100); a.code = String(a.number); a.method = 'mongolia';
+    const bs = recs.filter((r) => r.form === 'mbasket' && r.answers.parent && r.answers.parent.split(' ')[0] === a.code).map((r) => r.answers.code);
+    return { number: 'Unit ' + a.code + (bs.length ? '    baskets: ' + bs.join(', ') : '') }; },
+  title: (a) => 'Unit ' + a.code + ' · ' + typeText(a) + ' · Area ' + a.area + (a.closed ? ' · closed' : '') + (a.cancelled ? ' · cancelled' : '') };
+FORMS.mbasket = { id: 'mbasket', version: 1, name: 'Basket', about: 'A line of the Daily Basket List. One kind of content in a basket; every sample receives its own basket.', fields: [
+  { key: 'parent', label: 'Excavation Unit', type: 'choice', options: (recs) => recs.filter((r) => r.form === 'unit' && r.answers.code && !r.answers.closed && !r.answers.cancelled).map((r) => r.answers.code + ' · ' + typeText(r.answers) + ' · Area ' + r.answers.area), must: true, kept: true },
+  numField('Basket'),
+  { key: 'contents', label: 'Contents', type: 'choice', options: [...BASKET_CONTENTS, 'Other'], must: true }, { key: 'contents_other', label: 'Other contents, written by hand', type: 'line', must: true, showIf: (a) => a.contents === 'Other' },
+  { key: 'upper', label: 'Upper level', type: 'number' }, { key: 'lower', label: 'Lower level', type: 'number' },
+  { key: 'context', label: 'Context (filled from the definition of the unit; change it if needed)', type: 'line' },
+  { key: 'comments', label: 'Comments on content of the basket', type: 'text' },
+  { key: 'restoration', label: 'Restoration', type: 'check' } ],
+  derive: (a, recs) => { if (!a.parent) { a.code = null; return { number: 'choose the Excavation Unit first' }; } const un = a.parent.split(' ')[0], u = recs.find((r) => r.form === 'unit' && r.answers.code === un);
+    a.area = u ? u.answers.area : a.area; if (!a.area) { a.code = null; return { number: 'choose the Excavation Unit first' }; } bankNo(a, recs, 'mbasket', 1000); a.code = String(a.number); a.method = 'mongolia';
+    if (u && (!a.context || a.context_of !== un)) { a.context = typeText(u.answers); a.context_of = un; }
+    return { number: 'Basket ' + a.code + '    tag: ' + (siteOf(recs, a.area) || CFG.project) + ' · Area ' + a.area + ' · Unit ' + un + ' · Basket ' + a.code + (a.contents ? ' · ' + otherText(a.contents, a.contents_other) : '') }; },
+  title: (a) => 'Basket ' + a.code + ' · ' + otherText(a.contents, a.contents_other) + ' · Unit ' + a.parent.split(' ')[0] };
+const MON_GROUP = ['Mongolia method', ['unit', 'mbasket', 'area']];
 const FORM = FORMS.context; const FORM_GROUPS = [['Technical (the frame of the excavation)', ['area', 'square']], ['Archaeological', ['locus', 'feature', 'basket', 'object']], ['Other', ['log']]];
 const formOf = (id) => FORMS[id] || FORM;
 const parsedRecs = async () => (await all('records')).map((r) => { const p = JSON.parse(r.payload); if (!p.answers) p.answers = {}; return p; });
@@ -328,19 +380,19 @@ const fitUser = (u) => (!u || u.listed || DEV || !LIST_ROLES.includes(u.role)) ?
 const openDesign = () => { if (!isFull()) return alert('Creating and changing forms is for the Admin and the PI. Touch your name at the top and sign in with your email.'); DS = null; go('design'); };
 // The tools of the app and the roles each is meant for. Shown on the Tools screen; not enforced in the trial.
 const TOOLS = [
-  ['New record', 'Area, Square, Locus, Feature, Basket, Object, Day log, designed forms', 'Team leader, Area manager; Expert and Team member: their own forms', () => go('pick')],
+  ['New record', 'By the method picked above. Ein Gedi: Area, Square, Locus, Feature, Basket, Object. Mongolia: Area, Excavation Unit, Basket. Also Day log and designed forms', 'Team leader, Area manager; Expert and Team member: their own forms', () => go('pick')],
   ['Map and drawing', 'The map with its layers; the daily top plan drawn on it; shapes that open their form', 'Team leader, Area manager', () => go('home')],
   ['Walk a point, line or area', 'Geometry taken by walking with the GPS', 'Everyone who records', () => go('home')],
   ['Import an orthophoto or map drawing', 'A GeoTIFF, or a picture with its world file, laid on the map at its true place', 'Team leader, Area manager', () => { go('home'); $('plFile').click(); }],
   ['Team orthophoto folder', 'Look in the folder and take an orthophoto; publish one for the whole team (the daily drone orthophoto)', 'Everyone looks and takes; Admin, Team leader and Area manager publish', () => go('home')],
   ['Weather', 'Forecast, sun and moon, work-day chart, regional map, climate outlook and the season\'s record for ZBK, Ein Gedi and Jerusalem; fetched only when you press Fetch, then kept on the device. Sky observations and the work-day limits for Admin and PI', 'Everyone; observations and limits: Admin, PI', () => go('weather')],
   ['Locations', 'The table of places in four levels (country and site, area, square, point); the place is written into records and photo names', 'Admin, PI, Team leader, Area manager', () => go('loc')],
-  ['Harris matrix', 'The stratigraphic sequence of an area, drawn from the relations of its loci and features; contradictions are named', 'Team leader, Area manager', () => go('matrix')],
+  ['Harris matrix (unit\'s tree)', 'The stratigraphic sequence of an area, drawn from the relations of its loci and features, or of its Excavation Units in the Mongolia method (the unit\'s tree, genealogy); contradictions are named', 'Team leader, Area manager', () => go('matrix')],
   ['My records', 'See, open and edit the records of this device, by kind', 'Everyone: their own records. Team leader: all records (not yet)', () => go('recs')],
   ['Associate records', 'Tie a record to several others, found with filters', 'Everyone who records', null],
   ['Create or change a form', 'The form builder: fields, lists, required fields; save as a spreadsheet, load from one', 'Admin, PI', () => openDesign()],
   ['Feature types', 'The table of feature types offered in the Feature form: add, rename, remove; shared with the team at Sync', 'Admin, PI', () => openFtypes()],
-  ['Reports', 'Daily, weekly, square and season reports, printable; the season\'s tables for the PI\'s Access database', 'Everyone (their device); Admin and PI: the whole team from the cloud', () => go('reports')],
+  ['Reports', 'Daily, weekly, square and season reports, printable; in the Mongolia method the Daily Basket List, the daily check and the export to Access in the columns of the 2024 database', 'Everyone (their device); Admin and PI: the whole team from the cloud', () => go('reports')],
   ['Team list (people and roles)', 'Add a person to the team, change a role or projects, remove a person; the list behind sign-in by email', 'Admin, PI', () => go('people')],
   ['People on this device', 'Add a person, change the person, remove a person', 'Admin, PI', () => go('sign')],
   ['Sync', 'Upload records and reduced photos; upload full-size photos', 'Everyone', () => go('sync')],
@@ -453,7 +505,7 @@ function weatherShow() {
   if (!f.src) { f.onload = () => { try { const d = f.contentDocument; const fit = () => { f.style.height = Math.max(d.documentElement.scrollHeight, d.body.scrollHeight) + 'px'; }; fit(); if (window.ResizeObserver) new ResizeObserver(fit).observe(d.body); } catch (e) { f.style.height = '85vh'; } }; f.src = 'weather/index.html'; }
   else { try { f.contentWindow.PDAWeather.refresh(); } catch (e) { /* still loading */ } }
 }
-function toolsShow() { const box = $('toolList'); box.innerHTML = ''; for (const [name, what, who, open] of TOOLS) { const li = document.createElement('div'); li.className = 'li'; li.innerHTML = '<span><b>' + name + '</b><br><span class="sm">' + what + '<br>For: ' + who + '</span></span><span class="sm">' + (open ? 'open ›' : 'inside each record') + '</span>'; if (open) li.onclick = open; box.appendChild(li); } }
+function toolsShow() { methodShow(); document.querySelectorAll('#methodBox .chip').forEach((c) => { c.onclick = () => methodPick(c.dataset.m); }); $('methodLock').onclick = methodLockToggle; const box = $('toolList'); box.innerHTML = ''; for (const [name, what, who, open] of TOOLS) { const li = document.createElement('div'); li.className = 'li'; li.innerHTML = '<span><b>' + name + '</b><br><span class="sm">' + what + '<br>For: ' + who + '</span></span><span class="sm">' + (open ? 'open ›' : 'inside each record') + '</span>'; if (open) li.onclick = open; box.appendChild(li); } }
 function show(name) {
   if (name === 'rec' && !S.draft) name = 'home'; if (!S.user) name = 'sign';
   if (curScr === 'cam' && name !== 'cam') camStop();
@@ -617,12 +669,24 @@ function spotsList() {
     c.textContent = (s.priority ? '#' + s.priority + ' ' : '') + s.site + ' ' + s.point + (spotAuger(s) ? ' · ' + (s.attrs.total ?? '') : '') + (s.lat === null ? ' · no coordinates' : '');
     c.onclick = () => { if (s.lat !== null && map) { PL.show.locs = true; plTools(); spotsRender(); map.setView([s.lat, s.lon], Math.max(map.getZoom(), 18)); } spotCard(s); }; box.appendChild(c); }
 }
-async function ftLoad() { const v = await get('kv', 'feature_types'); if (Array.isArray(v) && v.length) FEATURE_TYPES = v; const st = await get('kv', 'sites'); if (sitesOk(st)) SITES = st; const sp = await get('kv', 'survey_points'); if (Array.isArray(sp)) SPOTS = sp; }
+async function ftLoad() { const v = await get('kv', 'feature_types'); if (Array.isArray(v) && v.length) FEATURE_TYPES = v; const st = await get('kv', 'sites'); if (sitesOk(st)) SITES = st; const sp = await get('kv', 'survey_points'); if (Array.isArray(sp)) SPOTS = sp; METHOD_LOCK = (await get('kv', 'method_lock')) || ''; METHOD = METHOD_LOCK || (await get('kv', 'method')) || 'eingedi'; }
+async function methodKeep(r) { if (!r || typeof r.method_lock !== 'string') return; METHOD_LOCK = r.method_lock === 'mongolia' ? 'mongolia' : ''; await put('kv', METHOD_LOCK, 'method_lock'); if (METHOD_LOCK) METHOD = METHOD_LOCK; methodShow(); }
+function methodShow() { const box = $('methodBox'); if (!box) return;
+  box.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c.dataset.m === METHOD));
+  $('methodNote').textContent = METHOD_LOCK ? 'The Mongolia method is locked for the whole team by the Admin.' : (isMon() ? 'New record offers: Excavation Unit, Basket, Area.' : 'New record offers: Area, Square, Locus, Feature, Basket, Object.');
+  const lk = $('methodLock'); lk.style.display = isFull() ? '' : 'none'; lk.textContent = METHOD_LOCK ? 'Admin: unlock the method for the whole team' : 'Admin: lock the Mongolia method for the whole team'; }
+async function methodPick(m) { if (METHOD_LOCK && m !== METHOD_LOCK) return alert('The Mongolia method is locked for the whole team by the Admin.'); METHOD = m; await put('kv', m, 'method'); methodShow(); }
+async function methodLockToggle() { const msg = $('methodNote');
+  if (!(isFull() && S.user && S.user.token)) return alert('Only the Admin and the PI, signed in with their email, can lock the method. Touch your name at the top and sign in with your email.');
+  const want = METHOD_LOCK ? '' : 'mongolia';
+  try { await api('lists_put', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ device: S.device, token: S.user.token, key: 'method_lock', value: want }) });
+    await methodKeep({ method_lock: want }); if (want) await put('kv', want, 'method'); msg.textContent = want ? 'Locked. Every device takes the Mongolia method at its next Sync.' : 'Unlocked. Every device picks its method by hand again.';
+  } catch (e) { msg.textContent = 'Could not reach the cloud: ' + e.message + '. The lock needs internet.'; } }
 async function ftSync() {
   const dirty = await get('kv', 'feature_types_dirty');
   if (!dirty) { /* nothing to send: only read the team's tables below */ } else if (isFull() && S.user.token) { await api('lists_put', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ device: S.device, token: S.user.token, key: 'feature_types', list: FEATURE_TYPES }) }); await put('kv', false, 'feature_types_dirty'); }
-  else { const r0 = await api('lists'); if (sitesOk(r0.sites)) { SITES = r0.sites; await put('kv', SITES, 'sites'); } await spotsKeep(r0.locations); return; } // a change made here that could not be sent stays until it can; the sites are read all the same
-  const r = await api('lists'); if (sitesOk(r.sites)) { SITES = r.sites; await put('kv', SITES, 'sites'); } await spotsKeep(r.locations); if (Array.isArray(r.feature_types) && r.feature_types.length) { FEATURE_TYPES = r.feature_types; await put('kv', FEATURE_TYPES, 'feature_types'); }
+  else { const r0 = await api('lists'); if (sitesOk(r0.sites)) { SITES = r0.sites; await put('kv', SITES, 'sites'); } await spotsKeep(r0.locations); await methodKeep(r0); return; } // a change made here that could not be sent stays until it can; the sites are read all the same
+  const r = await api('lists'); if (sitesOk(r.sites)) { SITES = r.sites; await put('kv', SITES, 'sites'); } await spotsKeep(r.locations); await methodKeep(r); if (Array.isArray(r.feature_types) && r.feature_types.length) { FEATURE_TYPES = r.feature_types; await put('kv', FEATURE_TYPES, 'feature_types'); }
 }
 async function ftKeep(list) { FEATURE_TYPES = list; await put('kv', list, 'feature_types'); await put('kv', true, 'feature_types_dirty'); ftShow(); $('ftMsg').textContent = 'Kept on this device.';
   ftSync().then(() => { $('ftMsg').textContent = S.user.token ? 'Kept, and shared with the team.' : 'Kept on this device. Sign in with your email to share it with the team.'; ftShow(); }, (e) => { $('ftMsg').textContent = 'Kept on this device; it is shared at the next Sync (' + e.message + ').'; }); }
@@ -698,7 +762,7 @@ function signBtn(target) { const b = document.createElement('span'); b.className
 async function openForm() {
   const d = S.draft, F = formOf(d.form), a = d.auto, ans = d.answers; const recs = (await parsedRecs()).filter((r) => r.id !== d.id);
   const head = () => { $('recTitle').innerHTML = '<b>' + F.name + (ans.code && F.id !== 'area' ? ' · ' + ans.code : '') + '</b>' + (d.editing ? ' · editing' : '') + '<br><span class="sm">' + (F.about || '') + '</span>';
-    $('placeRow').style.display = ['area', 'square', 'locus', 'feature', 'basket', 'object'].includes(F.id) ? 'none' : ''; // the excavation's own records sit in their area, and the area in its site
+    $('placeRow').style.display = ['area', 'square', 'locus', 'feature', 'basket', 'object', 'unit', 'mbasket'].includes(F.id) ? 'none' : ''; // the excavation's own records sit in their area, and the area in its site
     if (document.activeElement !== $('placeEdit')) $('placeEdit').value = a.place || '';
     $('placeEdit').oninput = () => { a.place = $('placeEdit').value.trim() || null; a.place_edited = true; saveDraft(); };
     $('autoBox').innerHTML = '<b>Filled by the app:</b> ' + a.person + ' · ' + a.device_type + '<br>' + (a.lat == null ? 'no position yet' : a.lat.toFixed(5) + ', ' + a.lon.toFixed(5) + ' ±' + a.acc_m + ' m' + heightText(a) + (a.itm_e ? '<br>ITM ' + a.itm_e.toFixed(1) + ' E, ' + a.itm_n.toFixed(1) + ' N' : '')) + '<br>' + recTime(a) + geomText(d.geometry); };
@@ -740,7 +804,7 @@ async function openForm() {
     } else if (f.type === 'auto') { w.appendChild(el('div', { className: 'auto big' }));
     } else if (f.type === 'levels') {
       if (!ans[f.key] || typeof ans[f.key] !== 'object') ans[f.key] = {}; const g = el('div', { className: 'lv' }); let lastLv = null; const sb = signBtn(() => lastLv); sb.textContent = '± of the level touched last (below sea level: minus)'; sb.style.width = 'auto'; w.appendChild(sb);
-      for (const pos of LEVEL_POS) { const c = el('div'); c.appendChild(el('span', { className: 'sm', textContent: pos })); const e = el('input', { type: 'number', step: 'any', value: ans[f.key][pos] == null ? '' : ans[f.key][pos] }); e.onfocus = () => { lastLv = e; };
+      for (const pos of (f.pos || LEVEL_POS)) { const c = el('div'); c.appendChild(el('span', { className: 'sm', textContent: pos })); const e = el('input', { type: 'number', step: 'any', value: ans[f.key][pos] == null ? '' : ans[f.key][pos] }); e.onfocus = () => { lastLv = e; };
         e.oninput = () => { if (e.value === '') delete ans[f.key][pos]; else ans[f.key][pos] = Number(e.value); saveDraft(); }; c.appendChild(e); g.appendChild(c); }
       w.appendChild(g);
     } else if (f.type === 'readings') { readingsField(w, ans, f.key, () => { head(); saveDraft(); });
@@ -749,8 +813,8 @@ async function openForm() {
       const draw = () => { list.innerHTML = '';
         ans[f.key].forEach((r, i) => { const li = el('div', { className: 'li' }); li.innerHTML = '<span>This ' + r.rel + ' <b>' + r.to + '</b></span>'; const x = el('span', { className: 'warn', textContent: 'remove' }); x.onclick = () => { ans[f.key].splice(i, 1); draw(); saveDraft(); }; li.appendChild(x); list.appendChild(li); });
         for (const o of recs) for (const r of (o.answers.relations || [])) if (ans.code && r.to === ans.code) list.appendChild(el('div', { className: 'li sm', innerHTML: '<span>This ' + (REL_INV[r.rel] || r.rel) + ' <b>' + o.answers.code + '</b> (written on ' + o.answers.code + ')</span>' })); };
-      const row = el('div', { className: 'grid g3' }); const s1 = el('select'); s1.innerHTML = RELS.map((o) => '<option>' + o + '</option>').join(''); const s2 = el('select'); s2.innerHTML = '<option value=""></option>' + others.map((o) => '<option>' + o + '</option>').join('');
-      const b = el('button', { textContent: 'Add relation' }); b.style.margin = '0'; b.onclick = () => { if (!s2.value) return alert(others.length ? 'Choose the other locus or feature.' : 'No other locus or feature in this area yet.'); ans[f.key].push({ rel: s1.value, to: s2.value }); draw(); saveDraft(); };
+      const row = el('div', { className: 'grid g3' }); const s1 = el('select'); s1.innerHTML = (f.rels || RELS).map((o) => '<option>' + o + '</option>').join(''); const s2 = el('select'); s2.innerHTML = '<option value=""></option>' + others.map((o) => '<option>' + o + '</option>').join('');
+      const b = el('button', { textContent: 'Add relation' }); b.style.margin = '0'; b.onclick = () => { if (!s2.value) return alert(others.length ? (isMon() ? 'Choose the other unit.' : 'Choose the other locus or feature.') : (isMon() ? 'No other unit in this area yet.' : 'No other locus or feature in this area yet.')); ans[f.key].push({ rel: s1.value, to: s2.value }); draw(); saveDraft(); };
       row.append(s1, s2, b); w.append(list, row); draw();
     } else { const t = el('textarea', { rows: f.rows || 3, value: ans[f.key] || '' }); t.oninput = () => { ans[f.key] = t.value; saveDraft(); }; w.appendChild(t); }
   }
@@ -789,7 +853,8 @@ async function saveRecord() {
   if (d.planRef) { const items = (await get('kv', d.planRef.key)) || []; const it = items.find((i) => i.id === d.planRef.item); if (it) { it.code = d.answers.code || F.name; it.rec = d.id; await put('kv', items, d.planRef.key); if (PL.key === d.planRef.key) PL.items = items; } }
   S.draft = null; await dropDraft(); go('home');
 }
-const REC_GROUPS = [['all', 'All'], ['area', 'Areas'], ['square', 'Squares'], ['locus', 'Loci'], ['feature', 'Features'], ['basket', 'Baskets'], ['object', 'Objects'], ['transect', 'Transects'], ['plantlist', 'Plant lists'], ['soil', 'Soil samples'], ['plan', 'Plans'], ['log', 'Logs'], ['other', 'Other']];
+const methodGroup = (k) => (['unit', 'mbasket'].includes(k) ? isMon() : ['square', 'locus', 'feature', 'basket', 'object'].includes(k) ? !isMon() : true); // the kinds of the other method are not offered as a filter
+const REC_GROUPS = [['all', 'All'], ['area', 'Areas'], ['unit', 'Excavation Units'], ['mbasket', 'Baskets'], ['square', 'Squares'], ['locus', 'Loci'], ['feature', 'Features'], ['basket', 'Baskets'], ['object', 'Objects'], ['transect', 'Transects'], ['plantlist', 'Plant lists'], ['soil', 'Soil samples'], ['plan', 'Plans'], ['log', 'Logs'], ['other', 'Other']];
 let recGroup = 'all';
 async function showRecs() {
   const rows = (await all('records')).sort((a, b) => (a.at < b.at ? 1 : -1)); for (const r of rows) if (!r.form) r.form = 'context';
@@ -813,7 +878,7 @@ async function linkExisting() {
   if (planRef) { const items = (await get('kv', planRef.key)) || []; const it = items.find((i) => i.id === planRef.item); if (it) { it.code = p.answers.code; it.rec = id; await put('kv', items, planRef.key); } } go('home');
 }
 function buildPicker(box, pick, withExtras) {
-  box.innerHTML = ''; const groups = [...FORM_GROUPS.map(([n, ids]) => [n, [...ids]])]; for (const k of Object.keys(FORMS).filter((x) => FORMS[x].custom)) (groups.find((g) => g[0].replace(/ \(.*/, '') === FORMS[k].group) || groups[groups.length - 1])[1].push(k);
+  box.innerHTML = ''; const groups = [...(isMon() ? [MON_GROUP, ...FORM_GROUPS.filter((g) => !/^(Technical|Archaeological)/.test(g[0]))] : FORM_GROUPS).map(([n, ids]) => [n, [...ids]])]; for (const k of Object.keys(FORMS).filter((x) => FORMS[x].custom)) (groups.find((g) => g[0].replace(/ \(.*/, '') === FORMS[k].group) || groups[groups.length - 1])[1].push(k);
   for (const [name, ids] of groups) { box.insertAdjacentHTML('beforeend', '<h4>' + name + '</h4>');
     for (const id of ids) { const b = document.createElement('button'); b.className = 'p'; b.dataset.form = id; b.innerHTML = FORMS[id].name + '<br><span style="font-size:13px;font-weight:normal">' + (FORMS[id].about || '') + '</span>'; b.onclick = () => pick(id); box.appendChild(b); } }
   const t = document.createElement('button'); t.dataset.form = 'context'; t.textContent = FORMS.context.name; t.onclick = () => pick('context'); box.appendChild(t);
@@ -827,7 +892,7 @@ function assocInferred(d, recs) {
   const out = []; let a = d.answers; const byCode = (c) => recs.find((r) => r.answers.code === c);
   if (d.form === 'object' && a.basket) { const c = a.basket.split(' ')[0], b = byCode(c); out.push(c); if (b) a = b.answers; }
   if (a.parent) out.push(a.parent.split(' ')[0]);
-  const area = a.area || (a.parent ? a.parent[3] : null); if (!area || d.form === 'area' || !['square', 'locus', 'feature', 'basket', 'object', 'log'].includes(d.form)) return out;
+  const area = a.area || (a.parent ? a.parent[3] : null); if (!area || d.form === 'area' || !['square', 'locus', 'feature', 'basket', 'object', 'log', 'unit', 'mbasket'].includes(d.form)) return out;
   out.push('Area ' + area); const site = siteOf(recs, area); if (site) out.push('Site ' + site); return out;
 }
 function assocShow(recs) {
@@ -843,7 +908,7 @@ async function assocOpen() { go('assoc'); assocF = { form: 'all', area: S.draft.
 async function assocList() {
   const d = S.draft; const recs = (await parsedRecs()).filter((r) => r.id !== d.id && r.form !== 'plan'); const q = $('assocQ').value.trim().toLowerCase();
   const chips = (box, opts, key) => { box.innerHTML = ''; for (const [k, name] of opts) { const c = document.createElement('span'); c.className = 'chip' + (assocF[key] === k ? ' on' : ''); c.textContent = name; c.onclick = () => { assocF[key] = k; assocList(); }; box.appendChild(c); } };
-  chips($('assocForms'), REC_GROUPS.filter((g) => g[0] !== 'plan'), 'form'); chips($('assocAreas'), [['all', 'All areas'], ...[...new Set(recs.map((r) => r.answers.area).filter(Boolean))].sort().map((a) => [a, 'Area ' + a])], 'area');
+  chips($('assocForms'), REC_GROUPS.filter((g) => g[0] !== 'plan' && methodGroup(g[0])), 'form'); chips($('assocAreas'), [['all', 'All areas'], ...[...new Set(recs.map((r) => r.answers.area).filter(Boolean))].sort().map((a) => [a, 'Area ' + a])], 'area');
   const grp = (r) => (REC_GROUPS.some((g) => g[0] === r.form) ? r.form : 'other');
   const list = recs.filter((r) => (assocF.form === 'all' || grp(r) === assocF.form) && (assocF.area === 'all' || r.answers.area === assocF.area) && (!q || JSON.stringify([recTitle(r), r.answers]).toLowerCase().includes(q)));
   const box = $('assocList'); box.innerHTML = list.length ? '' : '<div class="sm">Nothing matches.</div>';
@@ -923,7 +988,7 @@ function geoMeasure(pts, closed) {
 const centroid = (pts) => [pts.reduce((a, p) => a + p[0], 0) / pts.length, pts.reduce((a, p) => a + p[1], 0) / pts.length];
 const cpt = (ll) => map.latLngToContainerPoint(ll);
 function plHeaderText() {
-  const bs = PL.recs.filter((r) => r.form === 'basket' && r.answers.area === PL.area && recTime(r.auto).slice(0, 10) === today()).sort((a, b) => String(a.answers.prefix || '').localeCompare(String(b.answers.prefix || '')) || a.answers.number - b.answers.number).map((r) => r.answers.code);
+  const bs = PL.recs.filter((r) => r.form === (isMon() ? 'mbasket' : 'basket') && r.answers.area === PL.area && recTime(r.auto).slice(0, 10) === today()).sort((a, b) => String(a.answers.prefix || '').localeCompare(String(b.answers.prefix || '')) || a.answers.number - b.answers.number).map((r) => r.answers.code);
   const us = strat(PL.recs, PL.area).filter((r) => recTime(r.auto).slice(0, 10) === today());
   return [(siteOf(PL.recs, PL.area) || (siteAt(S.pos) || {}).name || CFG.project) + ' · Daily top plan · Area ' + PL.area + ' · ' + today(), 'First basket: ' + (bs.length ? bs[0] : '-') + '   Last basket: ' + (bs.length ? bs[bs.length - 1] : '-') + '   Supervisor: ' + S.name,
     'New today: ' + (us.map((r) => r.answers.code).join(', ') || 'none') + (PL.note ? '   · ' + PL.note : '')];
@@ -1229,7 +1294,7 @@ function matrixDownload(png) {
   const im = new Image(); im.onload = () => { const c = document.createElement('canvas'); c.width = im.width * 2; c.height = im.height * 2; const g = c.getContext('2d'); g.scale(2, 2); g.drawImage(im, 0, 0); c.toBlob((b) => save(b, '.png'), 'image/png'); }; im.src = URL.createObjectURL(svgBlob);
 }
 // Asked when a locus or feature is saved: do its relations close a circle with those already recorded?
-function matrixCheck(recs, d) { if (!['locus', 'feature'].includes(d.form) || !(d.answers.relations || []).length) return []; return matrixBuild([...recs.filter((r) => r.id !== d.id), { id: d.id, form: d.form, answers: d.answers }], d.answers.area).cycles; }
+function matrixCheck(recs, d) { if (!['locus', 'feature', 'unit'].includes(d.form) || !(d.answers.relations || []).length) return []; return matrixBuild([...recs.filter((r) => r.id !== d.id), { id: d.id, form: d.form, answers: d.answers }], d.answers.area).cycles; }
 
 // ---------- map: two offline layers read from the device, a slider between them ----------
 let map, meMarker, mapCentered = false, walkLine, recLayer, drawLayer, mmLayer; const layers = {};
