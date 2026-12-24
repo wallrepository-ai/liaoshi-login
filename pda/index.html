@@ -38,7 +38,7 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
 </style></head><body>
 <div id="busy" style="display:none;position:fixed;top:0;left:0;right:0;z-index:3000;background:#b5532a;color:#fff;padding:16px 14px;font-weight:bold;font-size:18px;text-align:center;line-height:1.35"><span id="busyT"></span></div>
 <div id="top"><span><span id="back" style="visibility:hidden;border:1.5px solid #fff;border-radius:8px;padding:3px 10px;margin-right:10px">‹ Back</span>PDA</span><span id="who"></span></div>
-<div id="st"><div class="r"><span id="stNet">version 0.37</span><span id="stMethod"></span><span id="stClock"></span></div>
+<div id="st"><div class="r"><span id="stNet">version 0.36</span><span id="stClock"></span></div>
 <div class="r"><span>GPS accuracy<span id="stBar"><i id="stPtr"></i></span><span id="stGps">searching</span></span><span id="stPos"></span></div>
 <div class="r"><b id="stPlace"></b></div>
 <div class="r"><span id="stUp"></span><span id="stInet"></span></div>
@@ -74,41 +74,31 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
   <input type="file" id="plFile" accept="image/*,.tif,.tiff,.jgw,.pgw,.wld,.tfw,.jpgw,.pngw" multiple style="display:none">
   <div class="tb">
     <button style="width:auto;margin:0;padding:9px 12px" data-ptool="move">✋ Move map</button>
-    <button style="width:auto;margin:0;padding:9px 12px" id="lyBtn" class="sv">Layers</button>
     <button style="width:auto;margin:0;padding:9px 12px" data-ptool="pen">Pen</button><button style="width:auto;margin:0;padding:9px 12px" data-ptool="line">Straight line</button><button style="width:auto;margin:0;padding:9px 12px" data-ptool="poly">Shape</button><button style="width:auto;margin:0;padding:9px 12px" id="plClose" class="sv">Close shape</button>
-    <button style="width:auto;margin:0;padding:9px 12px" data-ptool="fill">Fill</button><button style="width:auto;margin:0;padding:9px 12px" data-ptool="label">Label</button><button style="width:auto;margin:0;padding:9px 12px" data-ptool="level">Elv.</button>
-    <button style="width:auto;margin:0;padding:9px 12px" data-ptool="edit">Edit / drag</button><button style="width:auto;margin:0;padding:9px 12px" data-ptool="erase">Erase</button><button style="width:auto;margin:0;padding:9px 12px" id="plUndo">Undo</button><button style="width:auto;margin:0;padding:9px 12px" id="plRedo">Redo</button>
+    <button style="width:auto;margin:0;padding:9px 12px" data-ptool="fill">Fill</button><button style="width:auto;margin:0;padding:9px 12px" data-ptool="label">Label</button><button style="width:auto;margin:0;padding:9px 12px" data-ptool="level">Level</button>
+    <button style="width:auto;margin:0;padding:9px 12px" data-ptool="edit">Edit / drag</button><button style="width:auto;margin:0;padding:9px 12px" data-ptool="erase">Erase</button><button style="width:auto;margin:0;padding:9px 12px" id="plUndo">Undo</button>
     <button style="width:auto;margin:0;padding:9px 12px" id="plSnip">Snippet</button><button style="width:auto;margin:0;padding:9px 12px" id="plSave" class="sv">Save daily plan</button>
   </div>
-  <div class="tb"><button class="cb" data-pcol="#3a3a3a" style="background:#3a3a3a"></button><button class="cb" data-pcol="#1e7a3c" style="background:#1e7a3c"></button><button class="cb" data-pcol="#c0392b" style="background:#c0392b"></button><button class="cb" data-pcol="#1f4fa8" style="background:#1f4fa8"></button><button class="cb" data-pcol="#f2c400" style="background:#f2c400"></button><button class="cb" data-pcol="#e67e22" style="background:#e67e22"></button></div>
-  <div id="lyPanel" style="display:none;border:2px solid #27455c;border-radius:10px;padding:8px 10px;margin:4px 0 8px;background:#f7fafc;max-height:55vh;overflow-y:auto">
-  <div style="display:flex;justify-content:space-between;align-items:center"><b>Layers: what the map shows</b><span class="chip" id="lyClose">Close</span></div>
-  <div class="sm">Touch a name to show or hide it. The first name of a group switches the whole group; the names after it switch one part.</div>
-  <h4>Orthophotos</h4><span id="ly_ortho"></span><div id="orthoList"></div>
-  <label>Orthophotos show at (slide to fade them)</label><input type="range" id="orthoOp" min="0" max="100" value="90" style="width:100%">
-  <details><summary class="sm" style="cursor:pointer;padding:6px 0">More orthophotos: the team folder</summary>
-  <div class="sm">The standard orthophotos of each site (ZBK, Ein Gedi) and each day's drone orthophoto are kept in one folder in the cloud, listed by site, yours first. With internet, look in it and take what you need; it then stays on this device for the field.</div>
-  <button id="orthoLook">Look in the team folder</button><div class="sm warn" id="orthoMsg"></div><div id="orthoCloud"></div></details>
-  <h4>Metric grid</h4><span id="ly_mm"></span>
-  <h4>Drawing</h4><span id="ly_outline"></span><span id="ly_fills"></span><span id="ly_shapes"></span><span id="ly_labels"></span>
-  <h4>Elevation</h4><span id="ly_levels"></span><span id="lyElvDates"></span>
-  <details><summary class="sm" id="lyElvSum" style="cursor:pointer;padding:6px 0">Table of elevations</summary><div id="lyElvTable"></div></details>
-  <h4>Records</h4><span id="ly_records"></span><span id="lyRecKinds"></span>
-  <h4>Locations</h4><span id="ly_locs"></span><span id="lyLocs"></span>
-  <details><summary id="spotSum" class="sm" style="cursor:pointer;padding:6px 0">Locations</summary><div class="sm">Known locations from the team's tables (auger points with finds, kilns, garrisons). Touch a dot on the map (with "Move map") or a name here for its card. The most promising are the large pink dots.</div><div id="spotList"></div></details>
-  <h4>Order of the layers</h4><div id="plOrder" style="margin:2px 0 6px"></div>
-  <h4>Background map</h4>
-  <div class="grid"><div><label>Base</label><select id="baseSel"></select></div><div><label>Over it</label><select id="overSel"></select></div></div>
-  <label>Upper layer shows through at <span id="opV">50</span>% (slide to fade it)</label><input type="range" id="op" min="0" max="100" value="50" style="width:100%">
-  <button id="gisBtn">Save all shapes and elevations as a GIS file (GeoJSON)</button>
-  <div class="sm">Shapes drawn on the map are kept in real coordinates. Drawn over an orthophoto that was imported with its world file, they sit at their true place and open there in QGIS.</div>
-  </div>
-  <div class="sm warn" id="plMsg"></div><button id="plToday" style="display:none">Back to today's plan</button>
+  <div class="tb"><button class="cb" data-pcol="#3a3a3a" style="background:#3a3a3a"></button><button class="cb" data-pcol="#1e7a3c" style="background:#1e7a3c"></button><button class="cb" data-pcol="#c0392b" style="background:#c0392b"></button><button class="cb" data-pcol="#1f4fa8" style="background:#1f4fa8"></button><button class="cb" data-pcol="#f2c400" style="background:#f2c400"></button><button class="cb" data-pcol="#e67e22" style="background:#e67e22"></button><span id="plLayers"></span></div>
+  <div id="plOrder" style="margin:2px 0 6px"></div>
+  <div class="sm warn" id="plMsg"></div>
   <div class="auto" id="plHdr" style="margin-bottom:6px"></div>
   <div id="mapWrap"><div id="map"></div><div id="spotCard"></div></div>
+  <details style="margin:6px 0"><summary id="spotSum" class="sm" style="cursor:pointer;padding:6px 0">Locations</summary><div class="sm">Known locations from the team's tables (auger points with finds, kilns, garrisons). Touch a dot on the map (with "Move map") or a name here for its card. The most promising are the large pink dots.</div><div id="spotList"></div></details>
   <div class="grid g3"><button id="gPoint">Point</button><button id="gLine">Line</button><button id="gArea">Area</button></div>
   <div class="sm" id="gMsg">Point marks where you stand. Press Line or Area, walk it, press End. The app then asks what it is.</div>
-  <div class="sm">"Layers" opens the list of everything the map can show: orthophotos, grid, drawing, elevations, records and locations. Drawing: choose a tool and draw on the map; "Move map" gives the map back to your finger (while a pen is in use, the finger moves the map). Shape: touch the corners, then "Close shape"; the app asks what it is and opens its form.</div>
+  <div class="sm">Drawing: choose a tool and draw on the map; "Move map" gives the map back to your finger (while a pen is in use, the finger moves the map). Shape: touch the corners, then "Close shape"; the app asks what it is and opens its form.</div>
+  <details><summary>Map layers</summary>
+  <div class="grid"><div><label>Base</label><select id="baseSel"></select></div><div><label>Over it</label><select id="overSel"></select></div></div>
+  <label>Upper layer shows through at <span id="opV">50</span>% (slide to fade it)</label><input type="range" id="op" min="0" max="100" value="50" style="width:100%">
+  <button id="gisBtn">Save all shapes as a GIS file (GeoJSON)</button>
+  <div class="sm">Shapes drawn on the map are kept in real coordinates. Drawn over an orthophoto that was imported with its world file, they sit at their true place and open there in QGIS.</div>
+  <h4>Orthophotos and map drawings on this device</h4><div id="orthoList"></div>
+  <h4>Files of the sites: the team orthophoto folder</h4>
+  <div class="sm">The standard orthophotos of each site (ZBK, Ein Gedi) and each day's drone orthophoto are kept in one folder in the cloud, listed by site, yours first. With internet, look in it and take what you need; it then stays on this device for the field.</div>
+  <button id="orthoLook">Look in the team folder</button><div class="sm warn" id="orthoMsg"></div><div id="orthoCloud"></div>
+  <label>Imported orthophoto shows at (slide to fade it)</label><input type="range" id="orthoOp" min="0" max="100" value="90" style="width:100%">
+  </details>
   <details><summary>On this device</summary>
   <div class="li"><span>Records</span><b id="cRec">0</b></div><div class="li"><span>Photos</span><b id="cPho">0</b></div>
   <div class="li"><span>Waiting to upload</span><span id="cWait" class="warn">0</span></div>
@@ -123,10 +113,9 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:2px solid #1c
 <section class="scr" id="s-pick"><h4>What do you record?</h4><div id="pickForms"></div></section>
 <section class="scr" id="s-what">
   <div class="auto big" id="whatMsg"></div>
-  <h4>Connect it to a record that exists</h4>
-  <div class="grid"><select id="whatRec"></select><button id="whatLink" style="margin:0">Connect</button></div>
-  <h4>Or open a new record for it</h4>
   <div id="whatForms"></div>
+  <h4>Or connect it to a record that exists</h4>
+  <div class="grid"><select id="whatRec"></select><button id="whatLink" style="margin:0">Connect</button></div>
   <button id="whatNone">Only a shape, no record now</button>
 </section>
 <section class="scr" id="s-design">

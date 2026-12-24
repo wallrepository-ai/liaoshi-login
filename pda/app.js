@@ -5,7 +5,7 @@
 // Owner's rule (2026-12-15): the app never tests whether there is a network. It touches the network only when the
 // user presses Sync now or sends the report.
 'use strict';
-const APP_VERSION = '0.37'; // versions are 0.N until the app is stable, then 1.0 (owner, 2026-12-18); before 0.25 they were called trial-N
+const APP_VERSION = '0.36'; // versions are 0.N until the app is stable, then 1.0 (owner, 2026-12-18); before 0.25 they were called trial-N
 const CFG = window.PDA_CONFIG || { code: 'PDA', name: 'PhotoDocoApp', project: 'ZBK' }; // name, mailbox and project: pda-config.js
 const API = 'https://mzjfnyjparfdeiohlxoa.supabase.co/functions/v1/pda-sync';
 const $ = (id) => document.getElementById(id);
@@ -152,15 +152,7 @@ FORMS.mbasket = { id: 'mbasket', version: 1, name: 'Basket', about: 'A line of t
     if (u && (!a.context || a.context_of !== un)) { a.context = typeText(u.answers); a.context_of = un; }
     return { number: 'Basket ' + a.code + '    tag: ' + (siteOf(recs, a.area) || CFG.project) + ' · Area ' + a.area + ' · Unit ' + un + ' · Basket ' + a.code + (a.contents ? ' · ' + otherText(a.contents, a.contents_other) : '') }; },
   title: (a) => 'Basket ' + a.code + ' · ' + otherText(a.contents, a.contents_other) + ' · Unit ' + a.parent.split(' ')[0] };
-// Pottery sorting (0.37): the third table of the PI's database, one line per basket.
-FORMS.pottery = { id: 'pottery', version: 1, name: 'Pottery sorting', about: 'Per basket: the sherds counted by period, as in the project database.', fields: [
-  { key: 'parent', label: 'Basket', type: 'choice', options: (recs) => recs.filter((r) => r.form === 'mbasket' && r.answers.code).map((r) => r.answers.code + ' · ' + otherText(r.answers.contents, r.answers.contents_other) + ' · Unit ' + String(r.answers.parent).split(' ')[0]), must: true },
-  { key: 'total_sherds', label: 'Total sherds', type: 'number' }, { key: 'sherds_unknown', label: 'Sherds unknown', type: 'number' }, { key: 'neolithic', label: 'Neolithic', type: 'number' }, { key: 'liao', label: 'Liao', type: 'number' }, { key: 'modern', label: 'Modern', type: 'number' },
-  { key: 'total_for_drawing', label: 'Total for drawing', type: 'number' }, { key: 'ground_stone_tools', label: 'Ground stone tools', type: 'number' }, { key: 'flakes', label: 'Flakes', type: 'number' },
-  { key: 'complete_vessels', label: 'Complete vessels', type: 'check' }, { key: 'remarks', label: 'Remarks', type: 'text' } ],
-  derive: (a, recs) => { const bn = a.parent ? String(a.parent).split(' ')[0] : ''; const b = recs.find((r) => r.form === 'mbasket' && r.answers.code === bn); if (b) a.area = b.answers.area; a.basket = bn; a.method = 'mongolia'; return {}; },
-  title: (a) => 'Pottery sorting · Basket ' + (a.basket || '') };
-const MON_GROUP = ['Mongolia method', ['unit', 'mbasket', 'pottery', 'area']];
+const MON_GROUP = ['Mongolia method', ['unit', 'mbasket', 'area']];
 const FORM = FORMS.context; const FORM_GROUPS = [['Technical (the frame of the excavation)', ['area', 'square']], ['Archaeological', ['locus', 'feature', 'basket', 'object']], ['Other', ['log']]];
 const formOf = (id) => FORMS[id] || FORM;
 const parsedRecs = async () => (await all('records')).map((r) => { const p = JSON.parse(r.payload); if (!p.answers) p.answers = {}; return p; });
@@ -648,14 +640,14 @@ function spotsRender() {
   if (!map || !spotLayer) return; spotLayer.clearLayers(); if (!PL.show.locs) return; const z = map.getZoom();
   const dot = (s, o) => L.circleMarker([s.lat, s.lon], { pane: 'plocs', interactive: false, color: '#fff', weight: o.w, radius: o.r, fillColor: o.c, fillOpacity: 1 }).addTo(spotLayer);
   const tag = (s, html, col, off) => L.marker([s.lat, s.lon], { interactive: false, pane: 'plocs', icon: L.divIcon({ className: 'ml', html: '<b style="color:' + col + ';position:relative;left:' + (off || 9) + 'px;top:-9px">' + html + '</b>', iconSize: null }) }).addTo(spotLayer);
-  const on = SPOTS.filter((s) => s.lat !== null && !LY.loc[s.layer]);
+  const on = SPOTS.filter((s) => s.lat !== null);
   for (const s of on.filter((x) => !x.promising && spotAuger(x))) { dot(s, { r: 5, w: 1, c: '#f2c400' }); if (z >= 18) tag(s, s.point, '#5a4700'); }
   for (const s of on.filter((x) => !spotAuger(x))) { dot(s, { r: 7, w: 2, c: '#00a6d6' }); if (z >= 13) tag(s, esc(s.point), '#005f7a'); }
   for (const s of on.filter((x) => x.promising)) { L.circleMarker([s.lat, s.lon], { pane: 'plocs', interactive: false, color: '#ff00c8', weight: 2, radius: 15, fill: false, opacity: 0.55 }).addTo(spotLayer); dot(s, { r: 10, w: 2.5, c: '#ff00c8' }); if (z >= 15) tag(s, (s.priority ? '#' + s.priority + ' · ' : '') + s.point, '#b0008a', 18); }
 }
 function spotAtClick(e) { // the nearest location within a finger's width of the touch
   if (!PL.show.locs || PL.tool !== 'move') return; const p = map.latLngToContainerPoint(e.latlng); let best = null, bd = 22;
-  for (const s of SPOTS) { if (s.lat === null || LY.loc[s.layer]) continue; const d = map.latLngToContainerPoint([s.lat, s.lon]).distanceTo(p) - (s.promising ? 6 : 0); if (d < bd) { bd = d; best = s; } }
+  for (const s of SPOTS) { if (s.lat === null) continue; const d = map.latLngToContainerPoint([s.lat, s.lon]).distanceTo(p) - (s.promising ? 6 : 0); if (d < bd) { bd = d; best = s; } }
   if (best) spotCard(best);
 }
 function spotCard(s) {
@@ -675,12 +667,11 @@ function spotsList() {
     if (group(s) !== last) { last = group(s); const hd = document.createElement('div'); hd.className = 'sgrp'; hd.textContent = last; box.appendChild(hd); }
     const c = document.createElement('span'); c.className = 'chip' + (s.promising ? ' spp' : ''); c.dataset.spot = s.site + ' ' + s.point; c.style.padding = '4px 9px';
     c.textContent = (s.priority ? '#' + s.priority + ' ' : '') + s.site + ' ' + s.point + (spotAuger(s) ? ' · ' + (s.attrs.total ?? '') : '') + (s.lat === null ? ' · no coordinates' : '');
-    c.onclick = () => { if (s.lat !== null && map) { PL.show.locs = true; delete LY.loc[s.layer]; lsKeep('pda:locOff', LY.loc); plTools(); spotsRender(); map.setView([s.lat, s.lon], Math.max(map.getZoom(), 18)); } spotCard(s); }; box.appendChild(c); }
+    c.onclick = () => { if (s.lat !== null && map) { PL.show.locs = true; plTools(); spotsRender(); map.setView([s.lat, s.lon], Math.max(map.getZoom(), 18)); } spotCard(s); }; box.appendChild(c); }
 }
-async function ftLoad() { const v = await get('kv', 'feature_types'); if (Array.isArray(v) && v.length) FEATURE_TYPES = v; const st = await get('kv', 'sites'); if (sitesOk(st)) SITES = st; const sp = await get('kv', 'survey_points'); if (Array.isArray(sp)) SPOTS = sp; METHOD_LOCK = (await get('kv', 'method_lock')) || ''; METHOD = CFG.method_only || METHOD_LOCK || (await get('kv', 'method')) || 'eingedi'; }
+async function ftLoad() { const v = await get('kv', 'feature_types'); if (Array.isArray(v) && v.length) FEATURE_TYPES = v; const st = await get('kv', 'sites'); if (sitesOk(st)) SITES = st; const sp = await get('kv', 'survey_points'); if (Array.isArray(sp)) SPOTS = sp; METHOD_LOCK = (await get('kv', 'method_lock')) || ''; METHOD = METHOD_LOCK || (await get('kv', 'method')) || 'eingedi'; }
 async function methodKeep(r) { if (!r || typeof r.method_lock !== 'string') return; METHOD_LOCK = r.method_lock === 'mongolia' ? 'mongolia' : ''; await put('kv', METHOD_LOCK, 'method_lock'); if (METHOD_LOCK) METHOD = METHOD_LOCK; methodShow(); }
-function methodShow() { const box = $('methodBox'); if (!box) return; $('stMethod').textContent = isMon() ? 'Mongolia method' : 'Ein Gedi method';
-  if (CFG.method_only) { box.style.display = 'none'; $('methodNote').textContent = 'This season\'s version records by the ' + (isMon() ? 'Mongolia' : 'Ein Gedi') + ' method only.'; $('methodLock').style.display = 'none'; return; }
+function methodShow() { const box = $('methodBox'); if (!box) return;
   box.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c.dataset.m === METHOD));
   $('methodNote').textContent = METHOD_LOCK ? 'The Mongolia method is locked for the whole team by the Admin.' : (isMon() ? 'New record offers: Excavation Unit, Basket, Area.' : 'New record offers: Area, Square, Locus, Feature, Basket, Object.');
   const lk = $('methodLock'); lk.style.display = isFull() ? '' : 'none'; lk.textContent = METHOD_LOCK ? 'Admin: unlock the method for the whole team' : 'Admin: lock the Mongolia method for the whole team'; }
@@ -762,7 +753,7 @@ async function newRecord(geom, formId, planRef) {
 }
 async function editRecord(id) {
   const row = await get('records', id); if (!row) return; const p = JSON.parse(row.payload);
-  if (p.form === 'plan') { PL.area = p.answers.area; return plOpen(false, p.answers.date, p.drawing); }
+  if (p.form === 'plan') { PL.area = p.answers.area; return plOpen(); }
   S.draft = { ...p, answers: p.answers || {}, photos: p.photos || [], editing: true }; await openForm();
 }
 function geomText(g) { return !g ? '' : '<br>Shape: ' + g.type + (g.area_m2 ? ', ' + g.area_m2.toFixed(1) + ' m²' : '') + (g.length_m ? ', ' + g.length_m.toFixed(1) + ' m' : '') + ', ' + g.points.length + ' point(s)'; }
@@ -862,8 +853,8 @@ async function saveRecord() {
   if (d.planRef) { const items = (await get('kv', d.planRef.key)) || []; const it = items.find((i) => i.id === d.planRef.item); if (it) { it.code = d.answers.code || F.name; it.rec = d.id; await put('kv', items, d.planRef.key); if (PL.key === d.planRef.key) PL.items = items; } }
   S.draft = null; await dropDraft(); go('home');
 }
-const methodGroup = (k) => (['unit', 'mbasket', 'pottery'].includes(k) ? isMon() : ['square', 'locus', 'feature', 'basket', 'object'].includes(k) ? !isMon() : true); // the kinds of the other method are not offered as a filter
-const REC_GROUPS = [['all', 'All'], ['area', 'Areas'], ['unit', 'Excavation Units'], ['mbasket', 'Baskets'], ['pottery', 'Pottery sorting'], ['square', 'Squares'], ['locus', 'Loci'], ['feature', 'Features'], ['basket', 'Baskets'], ['object', 'Objects'], ['transect', 'Transects'], ['plantlist', 'Plant lists'], ['soil', 'Soil samples'], ['plan', 'Plans'], ['log', 'Logs'], ['other', 'Other']];
+const methodGroup = (k) => (['unit', 'mbasket'].includes(k) ? isMon() : ['square', 'locus', 'feature', 'basket', 'object'].includes(k) ? !isMon() : true); // the kinds of the other method are not offered as a filter
+const REC_GROUPS = [['all', 'All'], ['area', 'Areas'], ['unit', 'Excavation Units'], ['mbasket', 'Baskets'], ['square', 'Squares'], ['locus', 'Loci'], ['feature', 'Features'], ['basket', 'Baskets'], ['object', 'Objects'], ['transect', 'Transects'], ['plantlist', 'Plant lists'], ['soil', 'Soil samples'], ['plan', 'Plans'], ['log', 'Logs'], ['other', 'Other']];
 let recGroup = 'all';
 async function showRecs() {
   const rows = (await all('records')).sort((a, b) => (a.at < b.at ? 1 : -1)); for (const r of rows) if (!r.form) r.form = 'context';
@@ -878,13 +869,13 @@ async function showRecs() {
 // "What is this?": asked after a shape is drawn on the plan or walked on the map; the answer opens the form.
 function askWhat(geom, planRef) {
   S.pending = { geom, planRef }; $('whatMsg').innerHTML = 'You made a ' + geom.type + geomText(geom).replace('<br>Shape: ' + geom.type, '') + '. What is it?';
-  parsedRecs().then((recs) => { $('whatRec').innerHTML = '<option value="">choose the record…</option>' + recs.filter((r) => r.answers.code && methodGroup(r.form)).reverse().map((r) => '<option value="' + r.id + '">' + formOf(r.form).name + ' ' + r.answers.code + '</option>').join(''); });
+  parsedRecs().then((recs) => { $('whatRec').innerHTML = '<option value=""></option>' + recs.filter((r) => r.answers.code).map((r) => '<option value="' + r.id + '">' + r.answers.code + '</option>').join(''); });
   buildPicker($('whatForms'), (id) => newRecord(geom, id, planRef), false); go('what');
 }
 async function linkExisting() {
   const id = $('whatRec').value; if (!id) return alert('Choose the record.'); const { geom, planRef } = S.pending; const row = await get('records', id); const p = JSON.parse(row.payload);
   p.geometry = geom; p.planRef = planRef || undefined; p.edited_at = new Date().toISOString(); await storeRecord(p, row.title);
-  if (planRef) { const items = (await get('kv', planRef.key)) || []; const it = items.find((i) => i.id === planRef.item); if (it) { it.code = p.answers.code; it.rec = id; await put('kv', items, planRef.key); } await plLoad(); } go('home'); // 0.37: the plan on the map takes the record's number at once
+  if (planRef) { const items = (await get('kv', planRef.key)) || []; const it = items.find((i) => i.id === planRef.item); if (it) { it.code = p.answers.code; it.rec = id; await put('kv', items, planRef.key); } } go('home');
 }
 function buildPicker(box, pick, withExtras) {
   box.innerHTML = ''; const groups = [...(isMon() ? [MON_GROUP, ...FORM_GROUPS.filter((g) => !/^(Technical|Archaeological)/.test(g[0]))] : FORM_GROUPS).map(([n, ids]) => [n, [...ids]])]; for (const k of Object.keys(FORMS).filter((x) => FORMS[x].custom)) (groups.find((g) => g[0].replace(/ \(.*/, '') === FORMS[k].group) || groups[groups.length - 1])[1].push(k);
@@ -982,17 +973,9 @@ function skInit() { const c = $('sk'); const xy = (e) => { const r = c.getBoundi
 // ---------- drawing on the map (trial 12): the daily top plan is the drawing layer of an area and a day, kept in
 // real coordinates, over any background: the offline layers, an imported orthophoto, a white sheet, a metric grid ----------
 const PL = { items: [], tool: 'move', color: '#c0392b', area: 'A', key: '', show: { ortho: true, mm: false, outline: true, fills: true, shapes: true, labels: true, levels: true, records: true, locs: true },
-  cur: null, poly: null, drag: null, penAt: 0, recs: [], forDraft: false, note: '', orthos: [], active: false, day: '', redo: [], codeForm: {}, pastDrawing: null };
+  cur: null, poly: null, drag: null, penAt: 0, recs: [], forDraft: false, note: '', orthos: [], active: false };
 const PL_COL = { L: '#c0392b', F: '#1e7a3c', W: '#1e7a3c', B: '#1f4fa8', A: '#7a3c9a', S: '#7a3c9a' };
-const PL_LAYERS = [['ortho', 'All orthophotos'], ['mm', 'Metric grid'], ['outline', 'Drawing'], ['fills', 'Fills'], ['shapes', 'Shapes'], ['labels', 'Labels'], ['levels', 'All elevations'], ['records', 'All records'], ['locs', 'All locations']];
-// The Layers menu (0.37): every thing the map shows is chosen in one place. Under a group, single orthophotos, kinds of
-// records, tables of locations and days of elevations are switched one by one; the choice is kept on the device.
-const lsSet = (k) => { try { return JSON.parse(localStorage.getItem(k) || '{}') || {}; } catch (e) { return {}; } };
-const lsKeep = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* kept for this visit */ } };
-const LY = { ortho: lsSet('pda:orthoOff'), rec: lsSet('pda:recOff'), loc: lsSet('pda:locOff'), elv: {} };
-const plOn = (it) => PL.show[layerOf(it)] && !(it.t === 'v' && LY.elv[it.date || '']) && !(it.t === 'p' && it.code && LY.rec[PL.codeForm[it.code]]);
-const plDay = () => PL.day || today(); // the day of the plan on the map: today, or a past day opened from Records
-const plPast = () => plDay() !== today();
+const PL_LAYERS = [['ortho', 'Orthophoto'], ['mm', 'Metric grid'], ['outline', 'Drawing'], ['fills', 'Fills'], ['shapes', 'Shapes'], ['labels', 'Labels'], ['levels', 'Levels'], ['records', 'Record points'], ['locs', 'Locations']];
 const layerOf = (it) => (it.t === 's' ? (it.fill ? 'fills' : 'outline') : it.t === 'p' ? 'shapes' : it.t === 'l' ? 'labels' : 'levels');
 const polyArea = (pts) => Math.abs(pts.reduce((a, p, i) => { const q = pts[(i + 1) % pts.length]; return a + p[0] * q[1] - q[0] * p[1]; }, 0) / 2);
 const today = () => times().ub.slice(0, 10);
@@ -1005,16 +988,14 @@ function geoMeasure(pts, closed) {
 const centroid = (pts) => [pts.reduce((a, p) => a + p[0], 0) / pts.length, pts.reduce((a, p) => a + p[1], 0) / pts.length];
 const cpt = (ll) => map.latLngToContainerPoint(ll);
 function plHeaderText() {
-  const bs = PL.recs.filter((r) => r.form === (isMon() ? 'mbasket' : 'basket') && r.answers.area === PL.area && recTime(r.auto).slice(0, 10) === plDay()).sort((a, b) => String(a.answers.prefix || '').localeCompare(String(b.answers.prefix || '')) || a.answers.number - b.answers.number).map((r) => r.answers.code);
-  const us = strat(PL.recs, PL.area).filter((r) => recTime(r.auto).slice(0, 10) === plDay());
-  if (isMon()) return ['Daily Top Plan · Site: ' + (siteOf(PL.recs, PL.area) || (siteAt(S.pos) || {}).name || CFG.project) + ' · Area: ' + PL.area + ' · Date: ' + plDay() + ' · Day: ' + new Date(plDay() + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long' }),
-    'Registered by: ' + S.name + '   First basket: ' + (bs.length ? bs[0] : '-') + '   Last basket: ' + (bs.length ? bs[bs.length - 1] : '-'), 'New today: ' + (us.map((r) => r.answers.code).join(', ') || 'none') + (PL.note ? '   · ' + PL.note : '')];
-  return [(siteOf(PL.recs, PL.area) || (siteAt(S.pos) || {}).name || CFG.project) + ' · Daily top plan · Area ' + PL.area + ' · ' + plDay(), 'First basket: ' + (bs.length ? bs[0] : '-') + '   Last basket: ' + (bs.length ? bs[bs.length - 1] : '-') + '   Supervisor: ' + S.name,
+  const bs = PL.recs.filter((r) => r.form === (isMon() ? 'mbasket' : 'basket') && r.answers.area === PL.area && recTime(r.auto).slice(0, 10) === today()).sort((a, b) => String(a.answers.prefix || '').localeCompare(String(b.answers.prefix || '')) || a.answers.number - b.answers.number).map((r) => r.answers.code);
+  const us = strat(PL.recs, PL.area).filter((r) => recTime(r.auto).slice(0, 10) === today());
+  return [(siteOf(PL.recs, PL.area) || (siteAt(S.pos) || {}).name || CFG.project) + ' · Daily top plan · Area ' + PL.area + ' · ' + today(), 'First basket: ' + (bs.length ? bs[0] : '-') + '   Last basket: ' + (bs.length ? bs[bs.length - 1] : '-') + '   Supervisor: ' + S.name,
     'New today: ' + (us.map((r) => r.answers.code).join(', ') || 'none') + (PL.note ? '   · ' + PL.note : '')];
 }
 function plRender() {
   if (!map) return; drawLayer.clearLayers(); const txt = (ll, html) => L.marker(ll, { interactive: false, pane: 'pdraw', icon: L.divIcon({ className: 'ml', html, iconSize: null }) }).addTo(drawLayer);
-  for (const it of PL.items) { if (!plOn(it)) continue;
+  for (const it of PL.items) { if (!PL.show[layerOf(it)]) continue;
     if (it.t === 's') L.polyline(it.pts, { color: it.color, weight: it.fill ? 14 : 2.5, opacity: it.fill ? 0.5 : 1, interactive: false, pane: 'pdraw' }).addTo(drawLayer);
     else if (it.t === 'p') { const col = PL_COL[(it.code || '')[0]] || '#56677a'; L.polygon(it.pts, { color: col, weight: 2, fillOpacity: 0.13, interactive: false, pane: 'pdraw' }).addTo(drawLayer);
       txt(centroid(it.pts), '<b style="color:' + col + '">' + (it.code || '?') + '</b><br><span style="color:' + col + '">' + geoMeasure(it.pts, true).area_m2.toFixed(1) + ' m²</span>');
@@ -1025,29 +1006,25 @@ function plRender() {
   if (PL.show.records) recLayer.addTo(map); else map.removeLayer(recLayer);
   spotsRender();
   if (PL.show.mm) mmLayer.addTo(map); else map.removeLayer(mmLayer);
-  for (const o of PL.orthos) { if (PL.show.ortho && !LY.ortho[o.id]) o.overlay.addTo(map); else map.removeLayer(o.overlay); o.overlay.setOpacity($('orthoOp').value / 100); }
-  if (!PL.active) lyFill();
+  for (const o of PL.orthos) { if (PL.show.ortho) o.overlay.addTo(map); else map.removeLayer(o.overlay); o.overlay.setOpacity($('orthoOp').value / 100); }
   $('plHdr').innerHTML = plHeaderText().map((l, i) => (i ? l : '<b>' + l + '</b>')).join('<br>');
 }
 const kvKeys = () => tx('kv', 'readonly', (o) => o.getAllKeys());
 async function plLoad() {
-  PL.recs = await parsedRecs(); PL.key = 'mplan_' + PL.area + '_' + plDay(); PL.note = ''; PL.poly = null; PL.redo = [];
-  PL.codeForm = {}; for (const r of PL.recs) if (r.answers.code) PL.codeForm[r.answers.code] = r.form;
+  PL.recs = await parsedRecs(); PL.key = 'mplan_' + PL.area + '_' + today(); PL.note = ''; PL.poly = null;
   let items = await get('kv', PL.key);
-  if (!items && plPast()) items = PL.pastDrawing || [];
-  else if (!items) { const prev = (await kvKeys()).filter((k) => String(k).startsWith('mplan_' + PL.area + '_') && k < PL.key).sort().pop();
+  if (!items) { const prev = (await kvKeys()).filter((k) => String(k).startsWith('mplan_' + PL.area + '_') && k < PL.key).sort().pop();
     if (prev) { items = JSON.parse(JSON.stringify(await get('kv', prev))); PL.note = 'continued from ' + prev.slice(-10); await put('kv', items, PL.key); } else items = []; }
-  for (const it of items) if (it.t === 'v') { if (!it.id) it.id = uuid(); if (!it.date) it.date = PL.key.slice(-10); }
   PL.items = items; const codes = PL.recs.filter((r) => r.answers.code && r.answers.area === PL.area).map((r) => r.answers.code);
   $('plLabel').innerHTML = codes.map((o) => '<option>' + o + '</option>').join('') || '<option value="">nothing recorded in this area yet</option>';
   $('plArea').value = PL.area; plTools(); plRender();
 }
-async function plOpen(forDraft, day, drawing) { PL.forDraft = !!forDraft; PL.day = day && day !== today() ? day : ''; PL.pastDrawing = drawing || null; if (forDraft) PL.tool = 'poly'; if (plPast()) PL.tool = 'move'; go('home'); await plLoad();
-  $('plMsg').textContent = plPast() ? 'This is the daily top plan of ' + plDay() + ', as it was left that day. It is shown to look at; drawing is for today\'s plan.' : forDraft ? 'Draw the shape of this record on the map: touch its corners one after the other, then press "Close shape".' : PL.note ? 'This drawing was ' + PL.note + '. Erase what is gone, add what is new.' : ''; }
+async function plOpen(forDraft) { PL.forDraft = !!forDraft; if (forDraft) PL.tool = 'poly'; go('home'); await plLoad();
+  $('plMsg').textContent = forDraft ? 'Draw the shape of this record on the map: touch its corners one after the other, then press "Close shape".' : PL.note ? 'This drawing was ' + PL.note + '. Erase what is gone, add what is new.' : ''; }
 const plStore = () => put('kv', PL.items, PL.key);
 function plHit(pt, forErase) {
   const near = (ll, r) => cpt(ll).distanceTo(pt) < r;
-  for (let i = PL.items.length - 1; i >= 0; i--) { const it = PL.items[i]; if (!plOn(it)) continue;
+  for (let i = PL.items.length - 1; i >= 0; i--) { const it = PL.items[i]; if (!PL.show[layerOf(it)]) continue;
     if (it.t === 'l' || it.t === 'v') { const c = cpt(it.at); if (pt.x > c.x - 12 && pt.x < c.x + 100 && pt.y > c.y - 14 && pt.y < c.y + 22) return { it }; }
     else if (it.t === 'p') { const j = it.pts.findIndex((p) => near(p, 18)); if (j >= 0) return { it, idx: j }; }
     else { if (it.straight) { const j = it.pts.findIndex((p) => near(p, 18)); if (j >= 0) return { it, idx: j }; } if (it.pts.some((p) => near(p, 13))) return { it, move: true }; } }
@@ -1061,52 +1038,11 @@ async function plClosePoly() {
   askWhat(geom, ref);
 }
 const penNow = () => Date.now() - PL.penAt < 60000;
-const plDrag = () => { if (map) map.dragging[PL.tool === 'move' || penNow() || plPast() ? 'enable' : 'disable'](); }; // under a drawing tool the map itself is held still
+const plDrag = () => { if (map) map.dragging[PL.tool === 'move' || penNow() ? 'enable' : 'disable'](); }; // under a drawing tool the map itself is held still
 // The order of the map's layers (0.32): the orthophoto lies at the bottom, the metric grid, the drawing and the record
 // points above it; a touch on a name brings that layer to the top, and the order is kept on the device.
 const PL_ORDER_STD = ['ortho', 'mm', 'locs', 'draw', 'recs'], PL_ORDER_NAMES = { ortho: 'Orthophoto', mm: 'Metric grid', locs: 'Locations', draw: 'Drawing', recs: 'Record points' };
 let plOrder = PL_ORDER_STD.slice(); try { const v = JSON.parse(localStorage.getItem('pda:order') || 'null'); if (Array.isArray(v) && v.length === PL_ORDER_STD.length && PL_ORDER_STD.every((k) => v.includes(k))) plOrder = v; else if (Array.isArray(v) && v.length === 4 && !v.includes('locs')) { const i = v.indexOf('ortho'); plOrder = [...v.slice(0, i + 1), 'locs', ...v.slice(i + 1)]; } } catch (e) { /* the standard order */ }
-const undoName = (it) => (it.t === 's' ? (it.fill ? 'the last fill' : it.straight ? 'the last straight line' : 'the last pen line') : it.t === 'p' ? 'the shape ' + (it.code || 'without a record') : it.t === 'l' ? 'the label ' + it.text : 'the elevation ' + it.text);
-function plUndo() { // asks first and names what goes (0.37); what is undone can be brought back with Redo
-  if (plPast()) return;
-  if (PL.poly) { if (!confirm('Undo the last corner of the shape being drawn?')) return; PL.redo.push({ corner: PL.poly.pts.pop() }); if (!PL.poly.pts.length) PL.poly = null; }
-  else { const it = PL.items[PL.items.length - 1]; if (!it) return alert('Nothing to undo on this plan.'); if (!confirm('Undo ' + undoName(it) + '?')) return; PL.redo.push(PL.items.pop()); }
-  plRender(); plStore(); plTools();
-}
-function plRedo() {
-  const r = PL.redo.pop(); if (!r) return;
-  if (r.corner) { if (!PL.poly) PL.poly = { t: 'p', id: uuid(), pts: [] }; PL.poly.pts.push(r.corner); } else PL.items.push(r);
-  plRender(); plStore(); plTools();
-}
-// The record an elevation belongs to, found by itself: the smallest drawn shape of a record that holds the point.
-function elvParent(w) {
-  const inside = (pts) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) if ((pts[i][0] > w[0]) !== (pts[j][0] > w[0]) && w[1] < (pts[j][1] - pts[i][1]) * (w[0] - pts[i][0]) / (pts[j][0] - pts[i][0]) + pts[i][1]) c = !c; return c; };
-  const hit = PL.items.filter((i) => i.t === 'p' && i.code && inside(i.pts)).sort((x, y) => geoMeasure(x.pts, true).area_m2 - geoMeasure(y.pts, true).area_m2)[0]; if (!hit) return '';
-  const r = PL.recs.find((x) => x.answers.code === hit.code), up = r && r.form !== 'unit' && r.answers.parent ? String(r.answers.parent).split(' ')[0] : '';
-  return (r ? formOf(r.form).name + ' ' : '') + hit.code + (up ? ' (in ' + up + ')' : '');
-}
-function recsRender() {
-  if (!recLayer) return; recLayer.clearLayers();
-  for (const p of PL.recs) { if (LY.rec[p.form]) continue; const g = p.geometry;
-    if (g && g.type === 'point') L.circleMarker(g.points[0], { pane: 'precs', radius: 6, color: '#b5532a', fillOpacity: 0.9 }).addTo(recLayer);
-    else if (g && g.type === 'line') L.polyline(g.points, { pane: 'precs', color: '#2b6ea3', weight: 4 }).addTo(recLayer);
-    else if (g && g.type === 'polygon') { /* drawn on the map: it is part of the drawing layer */ }
-    else if (g && g.type === 'area') L.polygon(g.points, { pane: 'precs', color: '#8a6d10', fillColor: '#d9b44a', fillOpacity: 0.4 }).addTo(recLayer);
-    else if (p.auto && p.auto.lat != null) L.circleMarker([p.auto.lat, p.auto.lon], { pane: 'precs', radius: 4, color: '#56677a' }).addTo(recLayer); }
-}
-function lyFill() {
-  const pn = $('lyPanel'); if (!pn || pn.style.display === 'none') return;
-  const sub = (id, list, off, keep, after) => { const box = $(id); box.innerHTML = '';
-    for (const [k, name] of list) { const c = document.createElement('span'); c.className = 'chip' + (off[k] ? '' : ' on'); c.style.padding = '4px 9px'; c.dataset.sub = k; c.textContent = name;
-      c.onclick = () => { if (off[k]) delete off[k]; else off[k] = 1; if (keep) lsKeep(keep, off); after(); lyFill(); }; box.appendChild(c); } };
-  const ev = PL.items.filter((i) => i.t === 'v');
-  sub('lyElvDates', [...new Set(ev.map((i) => i.date || ''))].sort().map((d) => [d, d || 'no date']), LY.elv, null, plRender);
-  const kinds = [...new Set([...PL.recs.filter((r) => r.geometry || (r.auto && r.auto.lat != null)).map((r) => r.form), ...PL.items.filter((i) => i.t === 'p' && PL.codeForm[i.code]).map((i) => PL.codeForm[i.code])])].filter((k) => k !== 'plan');
-  sub('lyRecKinds', kinds.map((k) => [k, formOf(k).name]), LY.rec, 'pda:recOff', () => { recsRender(); plRender(); });
-  sub('lyLocs', [...new Set(SPOTS.map((s) => s.layer))].sort().map((k) => [k, k + ' (' + SPOTS.filter((s) => s.layer === k).length + ')']), LY.loc, 'pda:locOff', spotsRender);
-  $('lyElvSum').textContent = 'Table of elevations on this plan (' + ev.length + ')';
-  $('lyElvTable').innerHTML = ev.length ? '<table class="spt"><tr><td><b>Date</b></td><td><b>Elevation</b></td><td><b>Associated with</b></td></tr>' + ev.map((i) => '<tr><td>' + esc(i.date || '') + '</td><td style="text-align:right">' + esc(i.text) + '</td><td>' + esc(i.parent || '') + '</td></tr>').join('') + '</table>' : '<div class="sm">No elevation on this plan yet. Choose "Elv." and touch the map.</div>';
-}
 function plOrderApply() {
   if (map) plOrder.forEach((k, i) => { map.getPane('p' + k).style.zIndex = 250 + i * 35; });
   const box = $('plOrder'); box.innerHTML = '<span class="sm">Layers, bottom first (touch one to bring it to the top): </span>';
@@ -1114,20 +1050,18 @@ function plOrderApply() {
     c.onclick = () => { plOrder = [...plOrder.filter((x) => x !== k), k]; try { localStorage.setItem('pda:order', JSON.stringify(plOrder)); } catch (e) { /* kept for this visit */ } plOrderApply(); }; box.appendChild(c); });
 }
 function plInit() {
-  const wrap = $('mapWrap'); const takes = (e) => PL.tool !== 'move' && !plPast() && !(penNow() && e.pointerType === 'touch') && !e.target.closest('.leaflet-control');
+  const wrap = $('mapWrap'); const takes = (e) => PL.tool !== 'move' && !(penNow() && e.pointerType === 'touch') && !e.target.closest('.leaflet-control');
   // The drawing tools take the pen or finger before the map does; with the Move tool the map moves. A finger moves the map
   // under a drawing tool only while a pen is in use (a pen stroke in the last minute): until 0.31 one pen touch, or a
   // tablet that reports one, left the finger moving the map for good, so nothing could be drawn (tester, 2026-12-21).
-  wrap.addEventListener('touchstart', (e) => { if (PL.active && PL.tool !== 'move' && !e.target.closest('.leaflet-control')) e.stopPropagation(); }, true); // 0.37: a stroke the drawing took (pen or finger) never also moves the map
   wrap.addEventListener('mousedown', (e) => { if (PL.tool !== 'move' && !e.target.closest('.leaflet-control')) e.stopPropagation(); }, true);
-  wrap.addEventListener('pointerdown', (e) => { if (e.pointerType === 'pen') { PL.penAt = Date.now(); plDrag(); } if (!map || !takes(e)) return; e.stopPropagation(); PL.active = true; if (['pen', 'fill', 'line', 'poly', 'label', 'level'].includes(PL.tool)) PL.redo = [];
+  wrap.addEventListener('pointerdown', (e) => { if (e.pointerType === 'pen') { PL.penAt = Date.now(); plDrag(); } if (!map || !takes(e)) return; e.stopPropagation(); PL.active = true;
     const ll = map.mouseEventToLatLng(e), w = [ll.lat, ll.lng], pt = map.mouseEventToContainerPoint(e);
     if (PL.tool === 'pen' || PL.tool === 'fill') { PL.cur = { t: 's', color: PL.color, fill: PL.tool === 'fill', pts: [w] }; PL.items.push(PL.cur); }
     else if (PL.tool === 'line') { PL.cur = { t: 's', color: PL.color, straight: true, pts: [w, w] }; PL.items.push(PL.cur); }
     else if (PL.tool === 'poly') { if (!PL.poly) PL.poly = { t: 'p', id: uuid(), pts: [] }; const f = PL.poly.pts[0]; if (PL.poly.pts.length >= 3 && cpt(f).distanceTo(pt) < 18) return plClosePoly(); PL.poly.pts.push(w); plRender(); }
     else if (PL.tool === 'label') { const t = $('plLabel').value; if (!t) return alert('Record something in this area first; labels are picked, not typed.'); PL.items.push({ t: 'l', text: t, at: w }); plRender(); plStore(); }
-    else if (PL.tool === 'level') { const par = elvParent(w); const t = prompt('Elevation at this point, in meters and centimeters (for example 761.32; below sea level with a minus, for example -392.45)' + (par ? '\nAssociated with: ' + par : ''));
-      if (t != null && t.trim()) { const n = Number(t.trim().replace(',', '.')); if (!isFinite(n)) { alert('An elevation is a number, for example 761.32.'); } else { PL.items.push({ t: 'v', id: uuid(), date: today(), elev: Number(n.toFixed(2)), text: n.toFixed(2), parent: par, at: w }); plRender(); plStore(); } } }
+    else if (PL.tool === 'level') { const t = prompt('Level at this point (for example 761.32; below sea level with a minus, for example -392.45)'); if (t) { PL.items.push({ t: 'v', text: t, at: w }); plRender(); plStore(); } }
     else if (PL.tool === 'edit') { const h = plHit(pt); if (h) PL.drag = { ...h, last: w }; }
     else if (PL.tool === 'erase') { const h = plHit(pt, true); if (h && (!h.it.rec || confirm('This shape belongs to ' + h.it.code + '. Remove it from the drawing? The record stays.'))) { PL.items.splice(PL.items.indexOf(h.it), 1); plRender(); plStore(); } } }, true);
   window.addEventListener('pointermove', (e) => { if (!PL.active || (!PL.cur && !PL.drag)) return; const ll = map.mouseEventToLatLng(e), w = [ll.lat, ll.lng];
@@ -1138,13 +1072,12 @@ function plInit() {
   const end = () => { if (PL.cur || PL.drag) plStore(); PL.cur = null; PL.drag = null; PL.active = false; }; window.addEventListener('pointerup', end, true); window.addEventListener('pointercancel', end, true);
   document.querySelectorAll('[data-pcol]').forEach((b) => { b.onclick = () => { PL.color = b.dataset.pcol; if (!['pen', 'line', 'fill'].includes(PL.tool)) PL.tool = 'pen'; plTools(); }; });
   document.querySelectorAll('[data-ptool]').forEach((b) => { b.onclick = () => { PL.tool = b.dataset.ptool; if (PL.tool === 'fill' && !['#f2c400', '#e67e22'].includes(PL.color)) PL.color = '#f2c400'; plTools(); plRender(); }; });
-  $('plArea').innerHTML = AREAS.map((a) => '<option>' + a + '</option>').join(''); $('plArea').onchange = () => { PL.area = $('plArea').value; PL.pastDrawing = null; plLoad(); };
+  $('plArea').innerHTML = AREAS.map((a) => '<option>' + a + '</option>').join(''); $('plArea').onchange = () => { PL.area = $('plArea').value; plLoad(); };
   $('plClose').onclick = plClosePoly; $('orthoOp').oninput = plRender;
   $('plBg').onclick = () => $('plFile').click(); $('plFile').onchange = (e) => { const fs = [...e.target.files]; e.target.value = ''; orthoImport(fs); };
-  $('plUndo').onclick = plUndo; $('plRedo').onclick = plRedo; $('plToday').onclick = () => plOpen();
-  $('lyBtn').onclick = () => { const pn = $('lyPanel'); pn.style.display = pn.style.display === 'none' ? '' : 'none'; lyFill(); if (pn.style.display !== 'none') pn.scrollIntoView({ block: 'nearest' }); }; $('lyClose').onclick = () => { $('lyPanel').style.display = 'none'; };
+  $('plUndo').onclick = () => { if (PL.poly) { PL.poly.pts.pop(); if (!PL.poly.pts.length) PL.poly = null; } else PL.items.pop(); plRender(); plStore(); };
   $('plSave').onclick = () => plRecord(false); $('plSnip').onclick = () => plRecord(true);
-  for (const [k, name] of PL_LAYERS) { const lb = $('ly_' + k); const s = document.createElement('span'); s.className = 'chip'; s.dataset.layer = k; s.textContent = name; s.onclick = () => { PL.show[k] = !PL.show[k]; plTools(); plRender(); }; lb.appendChild(s); }
+  const lb = $('plLayers'); for (const [k, name] of PL_LAYERS) { const s = document.createElement('span'); s.className = 'chip'; s.dataset.layer = k; s.textContent = name; s.onclick = () => { PL.show[k] = !PL.show[k]; plTools(); plRender(); }; lb.appendChild(s); }
   plOrderApply();
 }
 // UTM (WGS84, northern hemisphere) to latitude and longitude, for orthophotos that come with a world file in meters.
@@ -1256,14 +1189,14 @@ async function orthoPublish(o) {
 }
 async function orthoList() { const box = $('orthoList'); box.innerHTML = PL.orthos.length ? '' : '<div class="sm">No orthophoto on this device yet. With internet, press "Look in the team folder"; or import a GeoTIFF above the map.</div>';
   for (const o of PL.orthos) { const li = document.createElement('div'); li.className = 'li'; li.innerHTML = '<span><b>' + o.name + '</b><br><span class="sm">placed ' + o.placed + ' · ' + mb(o.blob.size) + '</span></span>'; const a = document.createElement('span');
-    for (const [t, fn] of [[LY.ortho[o.id] ? '☐ hidden' : '☑ shown', () => { if (LY.ortho[o.id]) delete LY.ortho[o.id]; else { LY.ortho[o.id] = 1; } lsKeep('pda:orthoOff', LY.ortho); plRender(); orthoList(); }], ['Jump to', () => { map.fitBounds(o.bounds); $('mapWrap').scrollIntoView({ block: 'nearest' }); }], ...(o.cloud ? [] : [['Publish to the team', () => orthoPublish(o)]]), ['Remove', async () => { if (!confirm('Remove "' + o.name + '" from this device?')) return; map.removeLayer(o.overlay); PL.orthos = PL.orthos.filter((x) => x !== o); await put('kv', ((await get('kv', 'orthos')) || []).filter((x) => x.id !== o.id), 'orthos'); orthoList(); }]]) { const c = document.createElement('span'); c.className = 'chip'; c.textContent = t; c.onclick = fn; a.appendChild(c); } li.appendChild(a); box.appendChild(li); } }
+    for (const [t, fn] of [['Show', () => { PL.show.ortho = true; plTools(); plRender(); map.fitBounds(o.bounds); }], ...(o.cloud ? [] : [['Publish to the team', () => orthoPublish(o)]]), ['Remove', async () => { if (!confirm('Remove "' + o.name + '" from this device?')) return; map.removeLayer(o.overlay); PL.orthos = PL.orthos.filter((x) => x !== o); await put('kv', ((await get('kv', 'orthos')) || []).filter((x) => x.id !== o.id), 'orthos'); orthoList(); }]]) { const c = document.createElement('span'); c.className = 'chip'; c.textContent = t; c.onclick = fn; a.appendChild(c); } li.appendChild(a); box.appendChild(li); } }
 async function orthoShow(o) { o.bmp = await createImageBitmap(o.blob); o.overlay = L.imageOverlay(URL.createObjectURL(o.blob), o.bounds, { pane: 'portho', interactive: false }); PL.orthos.push(o); orthoList(); }
 // A picture of the present map view with the drawing over it (the tiles of the test layers are left out).
 async function plPicture() {
   const sz = map.getSize(), k = 2, c = document.createElement('canvas'); c.width = sz.x * k; c.height = (sz.y + 60) * k; const g = c.getContext('2d'); g.setTransform(k, 0, 0, k, 0, 0); g.fillStyle = '#fff'; g.fillRect(0, 0, sz.x, sz.y + 60); g.translate(0, 60);
-  if (PL.show.ortho) for (const o of PL.orthos.filter((x) => !LY.ortho[x.id])) { const p = cpt(o.bounds[1][0] > o.bounds[0][0] ? [o.bounds[1][0], o.bounds[0][1]] : o.bounds[0]), q = cpt([o.bounds[0][0], o.bounds[1][1]]); g.globalAlpha = $('orthoOp').value / 100; g.drawImage(o.bmp, p.x, p.y, q.x - p.x, q.y - p.y); g.globalAlpha = 1; }
+  if (PL.show.ortho) for (const o of PL.orthos) { const p = cpt(o.bounds[1][0] > o.bounds[0][0] ? [o.bounds[1][0], o.bounds[0][1]] : o.bounds[0]), q = cpt([o.bounds[0][0], o.bounds[1][1]]); g.globalAlpha = $('orthoOp').value / 100; g.drawImage(o.bmp, p.x, p.y, q.x - p.x, q.y - p.y); g.globalAlpha = 1; }
   g.lineJoin = g.lineCap = 'round'; const path = (pts, close) => { g.beginPath(); pts.forEach((p, i) => { const s = cpt(p); if (i) g.lineTo(s.x, s.y); else g.moveTo(s.x, s.y); }); if (close) g.closePath(); };
-  for (const it of PL.items) { if (!plOn(it)) continue;
+  for (const it of PL.items) { if (!PL.show[layerOf(it)]) continue;
     if (it.t === 's') { g.strokeStyle = it.color; g.lineWidth = it.fill ? 14 : 2.5; g.globalAlpha = it.fill ? 0.5 : 1; path(it.pts); g.stroke(); g.globalAlpha = 1; }
     else if (it.t === 'p') { const col = PL_COL[(it.code || '')[0]] || '#56677a'; path(it.pts, true); g.fillStyle = col + '22'; g.fill(); g.strokeStyle = col; g.lineWidth = 2; g.stroke(); const s = cpt(centroid(it.pts)); g.fillStyle = col; g.font = 'bold 14px Arial'; g.textAlign = 'center'; g.fillText(it.code || '?', s.x, s.y); g.font = '12px Arial'; g.fillText(geoMeasure(it.pts, true).area_m2.toFixed(1) + ' m²', s.x, s.y + 15); g.textAlign = 'left'; }
     else { const s = cpt(it.at); g.font = 'bold 14px Arial'; g.fillStyle = it.t === 'v' ? '#000' : PL_COL[it.text[0]] || '#1c2733'; g.fillText((it.t === 'v' ? '▪ ' : '') + it.text, s.x, s.y + 12); } }
@@ -1277,7 +1210,7 @@ async function plRecord(snippet) {
   const old = await get('records', id); const prev = old ? JSON.parse(old.payload) : null; let photos = prev ? prev.photos : [];
   const { row } = await addPhoto(blob, 'sketch', id);
   if (snippet) photos = [...photos, row.id]; else { if (photos[0]) await tx('photos', 'readwrite', (o) => o.delete(photos[0])); photos = [row.id, ...photos.slice(1)]; }
-  const ans = { area: PL.area, date: plDay(), labels: PL.items.filter((i) => i.t === 'l').map((i) => i.text), shapes: PL.items.filter((i) => i.t === 'p').map((i) => i.code || '?'), levels: PL.items.filter((i) => i.t === 'v').length, strokes: PL.items.filter((i) => i.t === 's').length };
+  const ans = { area: PL.area, date: today(), labels: PL.items.filter((i) => i.t === 'l').map((i) => i.text), shapes: PL.items.filter((i) => i.t === 'p').map((i) => i.code || '?'), levels: PL.items.filter((i) => i.t === 'v').length, strokes: PL.items.filter((i) => i.t === 's').length };
   await storeRecord({ id, form: 'plan', form_version: 3, answers: ans, photos, geometry: null, auto: prev ? prev.auto : autoFields(), drawing: PL.items, edited_at: prev ? new Date().toISOString() : undefined }, FORMS.plan.title(ans));
   $('plMsg').textContent = snippet ? 'A picture of this view was added to the plan record (' + (photos.length - 1) + ' snippet(s)).' : 'Daily top plan saved as a record. The drawing stays open and can be continued.';
 }
@@ -1285,7 +1218,6 @@ function plTools() {
   document.querySelectorAll('[data-ptool]').forEach((b) => { b.style.background = b.dataset.ptool === PL.tool ? '#cfe0ec' : '#fff'; });
   document.querySelectorAll('[data-pcol]').forEach((b) => { b.style.outline = b.dataset.pcol === PL.color ? '3px solid #27455c' : 'none'; });
   document.querySelectorAll('[data-layer]').forEach((s) => s.classList.toggle('on', !!PL.show[s.dataset.layer]));
-  $('plRedo').disabled = !PL.redo.length; $('plToday').style.display = plPast() ? '' : 'none';
   plDrag(); $('plClose').style.display = PL.tool === 'poly' ? '' : 'none'; $('map').style.cursor = PL.tool === 'move' ? '' : 'crosshair';
 }
 
@@ -1296,7 +1228,6 @@ async function gisCollect() {
   const feats = []; for (const r of await parsedRecs()) { const g = r.geometry; if (!g || !g.points || g.on_plan) continue; const ll = g.points.map((p) => [Number(p[1].toFixed(7)), Number(p[0].toFixed(7))]);
     const geometry = g.type === 'point' ? { type: 'Point', coordinates: ll[0] } : g.type === 'line' ? { type: 'LineString', coordinates: ll } : { type: 'Polygon', coordinates: [[...ll, ll[0]]] };
     feats.push({ type: 'Feature', geometry, properties: { number: r.answers.code || '', form: formOf(r.form).name, title: formOf(r.form).title(r.answers, r), area_code: r.answers.area || '', area_m2: g.area_m2 ? Number(g.area_m2.toFixed(2)) : null, length_m: g.length_m ? Number(g.length_m.toFixed(2)) : null, made: g.drawn ? 'drawn on the map' : 'walked with GPS', gps_accuracy_m: g.acc_m || null, person: r.auto.person, time_utc: r.auto.time_utc, record_id: r.id } }); }
-  for (const it of PL.items.filter((i) => i.t === 'v')) feats.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [Number(it.at[1].toFixed(7)), Number(it.at[0].toFixed(7))] }, properties: { form: 'Elevation', id: it.id || '', date: it.date || '', elevation: it.elev != null ? it.elev : Number(it.text), associated_with: it.parent || '', area_code: PL.area } });
   return { type: 'FeatureCollection', name: CFG.project + '_shapes', crs: { type: 'name', properties: { name: 'urn:ogc:def:crs:OGC:1.3:CRS84' } }, features: feats };
 }
 async function gisDownload() { const fc = await gisCollect(); if (!fc.features.length) return alert('No record has a shape, line or point yet.'); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(fc, null, 1)], { type: 'application/geo+json' })); a.download = CFG.project + '_shapes_' + today() + '.geojson'; a.click(); $('plMsg').textContent = fc.features.length + ' shapes saved as a GIS file (GeoJSON, WGS84). It opens in QGIS and ArcGIS.'; }
@@ -1395,7 +1326,13 @@ async function showMap() {
     await plLoad();
   }
   setTimeout(() => map.invalidateSize(), 50);
-  PL.recs = await parsedRecs(); PL.codeForm = {}; for (const r of PL.recs) if (r.answers.code) PL.codeForm[r.answers.code] = r.form; recsRender(); plRender();
+  recLayer.clearLayers(); PL.recs = await parsedRecs(); plRender();
+  for (const r of await all('records')) { const p = JSON.parse(r.payload); const g = p.geometry;
+    if (g && g.type === 'point') L.circleMarker(g.points[0], { pane: 'precs', radius: 6, color: '#b5532a', fillOpacity: 0.9 }).addTo(recLayer);
+    else if (g && g.type === 'line') L.polyline(g.points, { pane: 'precs', color: '#2b6ea3', weight: 4 }).addTo(recLayer);
+    else if (g && g.type === 'polygon') { /* drawn on the map: it is part of the drawing layer */ }
+    else if (g && g.type === 'area') L.polygon(g.points, { pane: 'precs', color: '#8a6d10', fillColor: '#d9b44a', fillOpacity: 0.4 }).addTo(recLayer);
+    else if (p.auto.lat != null) L.circleMarker([p.auto.lat, p.auto.lon], { pane: 'precs', radius: 4, color: '#56677a' }).addTo(recLayer); }
 }
 function applyLayers() {
   const b = $('baseSel').value, o = $('overSel').value, op = $('op').value / 100; $('opV').textContent = $('op').value;

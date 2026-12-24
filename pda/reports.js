@@ -236,9 +236,7 @@ function mAccessTables(rs, area) {
       repArr(a.relations).map((x) => x.rel.replace(/^is /, '') + ' ' + x.to).join('; '), u.auto.person || '', a.checked_by || '', a.on_plan ? 'Yes' : 'No', !!a.cancelled, bs.filter((b) => repUnitOf(b) === a.code).map((b) => b.answers.code).join(', '), '']; });
   const baskets = bs.map((b) => { const a = b.answers; return [siteOf(rs, a.area), a.code, repUnitOf(b), a.area, repDay(b), mNumOr(a.upper), mNumOr(a.lower), mContents(a), a.context || '', !!a.restoration, a.comments || '', '', 0]; });
   const cut = (cols, rows) => rows.map((row) => row.map((v, i) => (cols[i][1] === 's' ? String(v == null ? '' : v).slice(0, cols[i][2]) : v)));
-  const pot = {}; for (const p of rs.filter((x) => x.form === 'pottery' && x.answers.basket && bs.some((b) => b.answers.code === x.answers.basket))) pot[p.answers.basket] = p; // one line per basket: the latest sorting
-  const pottery = Object.values(pot).map((p) => { const a = p.answers; return [a.basket, mNumOr(a.total_sherds), mNumOr(a.sherds_unknown), mNumOr(a.neolithic), mNumOr(a.liao), mNumOr(a.modern), mNumOr(a.total_for_drawing), mNumOr(a.ground_stone_tools), mNumOr(a.flakes), a.remarks || '', !!a.complete_vessels, '']; });
-  return { units: cut(M_UNITS, units), baskets: cut(M_BASKETS, baskets), pottery: cut(M_POTTERY, pottery) };
+  return { units: cut(M_UNITS, units), baskets: cut(M_BASKETS, baskets), pottery: [] };
 }
 // An Excel file (.xlsx) written by hand: text, numbers, yes/no and dates as real cell types, so that Access takes each
 // column as the type of its table. Dates are day numbers with a date format; empty cells are left out.
